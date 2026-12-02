@@ -201,7 +201,11 @@ export default function LoginPage() {
           {/* Switch to Signup */}
           <div className="text-center pt-2 text-xs text-slate-500">
             Don't have an account?{' '}
-            <Link to="/signup" className="font-semibold text-indigo-600 hover:text-indigo-700 hover:underline">
+            <Link
+              to="/signup"
+              state={location.state}
+              className="font-semibold text-indigo-600 hover:text-indigo-700 hover:underline"
+            >
               Create an account
             </Link>
           </div>

@@ -1,5 +1,5 @@
 const mongoose = require('mongoose');
-const { nanoid } = require('nanoid');
+const crypto = require('crypto');
 
 const inviteSchema = new mongoose.Schema(
   {
@@ -22,7 +22,7 @@ const inviteSchema = new mongoose.Schema(
     },
     token: {
       type: String,
-      default: () => nanoid(24),
+      default: () => crypto.randomBytes(32).toString('hex'),
       unique: true
     },
     status: {

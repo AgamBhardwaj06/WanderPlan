@@ -12,6 +12,7 @@ import SignupPage from './pages/SignupPage';
 import DashboardPage from './pages/DashboardPage';
 import TripDetailsPage from './pages/TripDetailsPage';
 import PublicSharedTripPage from './pages/PublicSharedTripPage';
+import AcceptInvitePage from './pages/AcceptInvitePage';
 
 export default function App() {
   const dispatch = useDispatch();
@@ -63,6 +64,16 @@ export default function App() {
             element={
               <ProtectedRoute>
                 <TripDetailsPage />
+              </ProtectedRoute>
+            }
+          />
+
+          {/* Protected Invite Acceptance Route */}
+          <Route
+            path="/invites/:token"
+            element={
+              <ProtectedRoute>
+                <AcceptInvitePage />
               </ProtectedRoute>
             }
           />

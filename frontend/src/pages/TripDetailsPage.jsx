@@ -106,6 +106,8 @@ export default function TripDetailsPage() {
   const [inviteEmail, setInviteEmail] = useState('');
   const [inviteRole, setInviteRole] = useState('editor');
   const [inviteSuccess, setInviteSuccess] = useState('');
+  const [inviteError, setInviteError] = useState('');
+  const [inviteLoading, setInviteLoading] = useState(false);
 
   // New packing item form
   const [newPackingLabel, setNewPackingLabel] = useState('');
@@ -319,18 +321,22 @@ export default function TripDetailsPage() {
   const handleInvite = async (e) => {
     e.preventDefault();
     if (!inviteEmail) return;
+    setInviteError('');
+    setInviteSuccess('');
+    setInviteLoading(true);
     try {
       const res = await api.post(`/trips/${currentTrip._id}/invites`, {
         email: inviteEmail,
         role: inviteRole
       });
       if (res.data?.success) {
-        setInviteSuccess(`Invited ${inviteEmail} as ${inviteRole}!`);
+        setInviteSuccess(res.data.message || `Invited ${inviteEmail} as ${inviteRole}!`);
         setInviteEmail('');
-        setTimeout(() => setInviteSuccess(''), 3000);
       }
     } catch (err) {
-      console.error(err);
+      setInviteError(err.response?.data?.message || 'Failed to send invitation');
+    } finally {
+      setInviteLoading(false);
     }
   };
 
@@ -414,14 +420,20 @@ export default function TripDetailsPage() {
             </span>
           </span>
 
-          {/* Invite friend button */}
-          <button
-            onClick={() => setIsInviteModalOpen(true)}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-stone-100 hover:bg-stone-200 border border-stone-200 text-stone-700 transition-colors"
-          >
-            <UserPlus className="w-3.5 h-3.5 text-stone-600" />
-            <span>Invite Friend</span>
-          </button>
+          {/* Invite friend button (Owner only) */}
+          {currentTripRole === 'owner' && (
+            <button
+              onClick={() => {
+                setInviteError('');
+                setInviteSuccess('');
+                setIsInviteModalOpen(true);
+              }}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-stone-100 hover:bg-stone-200 border border-stone-200 text-stone-700 transition-colors"
+            >
+              <UserPlus className="w-3.5 h-3.5 text-stone-600" />
+              <span>Invite Friend</span>
+            </button>
+          )}
 
           {/* Toggle public link */}
           {currentTripRole === 'owner' && (
@@ -1131,7 +1143,7 @@ export default function TripDetailsPage() {
       {/* Modal: Invite Collaborator */}
       {isInviteModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-stone-900/40 backdrop-blur-xs">
-          <div className="w-full max-w-md rounded-2xl bg-white border border-stone-200 p-6 shadow-soft-lg space-y-4">
+          <div className="w-full max-w-md rounded-2xl bg-white border border-stone-200 p-6 shadow-xl space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-stone-100">
               <div className="flex items-center gap-2">
                 <UserPlus className="w-4 h-4 text-indigo-600" />
@@ -1143,6 +1155,12 @@ export default function TripDetailsPage() {
                 <X className="w-4 h-4" />
               </button>
             </div>
+
+            {inviteError && (
+              <div className="p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-xs">
+                {inviteError}
+              </div>
+            )}
 
             {inviteSuccess && (
               <div className="p-2.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs">
@@ -1163,7 +1181,7 @@ export default function TripDetailsPage() {
                     value={inviteEmail}
                     onChange={(e) => setInviteEmail(e.target.value)}
                     placeholder="friend@traveler.io"
-                    className="w-full pl-9 pr-3.5 py-2 input-natural text-xs sm:text-sm"
+                    className="w-full pl-9 pr-3.5 py-2 input-aesthetic text-xs sm:text-sm"
                   />
                 </div>
               </div>
@@ -1173,7 +1191,7 @@ export default function TripDetailsPage() {
                 <select
                   value={inviteRole}
                   onChange={(e) => setInviteRole(e.target.value)}
-                  className="w-full px-2.5 py-2 input-natural text-xs sm:text-sm bg-white"
+                  className="w-full px-2.5 py-2 input-aesthetic text-xs sm:text-sm bg-white"
                 >
                   <option value="editor">Editor (Can add/edit/reorder activities)</option>
                   <option value="viewer">Viewer (Read-only)</option>
@@ -1190,10 +1208,11 @@ export default function TripDetailsPage() {
                 </button>
                 <button
                   type="submit"
+                  disabled={inviteLoading}
                   style={{ backgroundColor: '#4f46e5', color: '#ffffff' }}
-                  className="px-4 py-2 rounded-xl text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 shadow-xs cursor-pointer"
+                  className="px-4 py-2 rounded-xl text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 shadow-xs cursor-pointer disabled:opacity-60"
                 >
-                  Send Invite
+                  {inviteLoading ? 'Sending...' : 'Send Invite'}
                 </button>
               </div>
             </form>

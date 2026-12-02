@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { useDispatch, useSelector } from 'react-redux';
 import { register, clearError } from '../store/slices/authSlice';
 import { 
@@ -32,8 +32,10 @@ export default function SignupPage() {
 
   const dispatch = useDispatch();
   const navigate = useNavigate();
+  const location = useLocation();
 
   const { isAuthenticated, loading, error } = useSelector((state) => state.auth);
+  const from = location.state?.from?.pathname || '/';
 
   useEffect(() => {
     dispatch(clearError());
@@ -41,9 +43,9 @@ export default function SignupPage() {
 
   useEffect(() => {
     if (isAuthenticated) {
-      navigate('/', { replace: true });
+      navigate(from, { replace: true });
     }
-  }, [isAuthenticated, navigate]);
+  }, [isAuthenticated, navigate, from]);
 
   const handleSubmit = (e) => {
     e.preventDefault();
@@ -261,7 +263,11 @@ export default function SignupPage() {
           {/* Switch to Login */}
           <div className="text-center pt-1 text-xs text-slate-500">
             Already have an account?{' '}
-            <Link to="/login" className="font-semibold text-indigo-600 hover:text-indigo-700 hover:underline">
+            <Link
+              to="/login"
+              state={location.state}
+              className="font-semibold text-indigo-600 hover:text-indigo-700 hover:underline"
+            >
               Sign in
             </Link>
           </div>

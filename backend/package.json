@@ -6,7 +6,10 @@
   "scripts": {
     "start": "node server.js",
     "dev": "nodemon server.js",
-    "seed": "node seed.js"
+    "seed": "node seed.js",
+    "test:phase1": "node tests/phase1.test.js",
+    "test:invites": "node tests/invites.test.js",
+    "test": "node tests/phase1.test.js && node tests/invites.test.js"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",
@@ -19,7 +22,8 @@
     "jsonwebtoken": "^9.0.2",
     "mongoose": "^8.8.4",
     "morgan": "^1.10.0",
-    "nanoid": "^3.3.8"
+    "nanoid": "^3.3.8",
+    "nodemailer": "^10.6.3"
   },
   "devDependencies": {
     "nodemon": "^3.1.9"

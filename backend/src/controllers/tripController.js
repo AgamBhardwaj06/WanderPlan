@@ -1,9 +1,12 @@
+const crypto = require('crypto');
 const { validationResult } = require('express-validator');
 const Trip = require('../models/Trip');
 const Activity = require('../models/Activity');
 const PackingItem = require('../models/PackingItem');
 const Invite = require('../models/Invite');
+const User = require('../models/User');
 const { nanoid } = require('nanoid');
+const { sendInviteEmail } = require('../utils/sendInviteEmail');
 
 // @desc    Get all trips owned or shared with the user
 // @route   GET /api/trips
@@ -275,10 +278,156 @@ const reorderActivities = async (req, res, next) => {
 // @route   POST /api/trips/:id/invites
 // @access  Private (Owner only)
 const inviteCollaborator = async (req, res, next) => {
-  return res.status(501).json({
-    success: false,
-    message: 'Invite flow is not implemented yet'
-  });
+  try {
+    const trip = req.trip;
+    const normalizedEmail = req.body.email.toLowerCase();
+    const role = req.body.role || 'viewer';
+
+    if (normalizedEmail === req.user.email.toLowerCase()) {
+      return res.status(400).json({
+        success: false,
+        message: 'You cannot invite the trip owner'
+      });
+    }
+
+    const existingUser = await User.findOne({ email: normalizedEmail }).select('_id');
+    if (existingUser) {
+      const alreadyCollab = trip.collaborators.some((c) => {
+        const cid = c.userId?._id ? c.userId._id.toString() : c.userId.toString();
+        return cid === existingUser._id.toString();
+      });
+      if (alreadyCollab) {
+        return res.status(409).json({
+          success: false,
+          message: 'This user is already a collaborator on this trip'
+        });
+      }
+    }
+
+    const existingPending = await Invite.findOne({
+      tripId: trip._id,
+      email: normalizedEmail,
+      status: 'pending',
+      expiresAt: { $gt: new Date() }
+    });
+    if (existingPending) {
+      return res.status(409).json({
+        success: false,
+        message: 'A pending invite already exists for this email on this trip'
+      });
+    }
+
+    const invite = await Invite.create({
+      tripId: trip._id,
+      email: normalizedEmail,
+      role,
+      token: crypto.randomBytes(32).toString('hex'),
+      status: 'pending',
+      expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000)
+    });
+
+    try {
+      await sendInviteEmail({
+        toEmail: normalizedEmail,
+        inviterName: req.user.name,
+        tripTitle: trip.title,
+        role,
+        token: invite.token
+      });
+    } catch (emailError) {
+      await Invite.findByIdAndDelete(invite._id);
+      return next(emailError);
+    }
+
+    res.status(201).json({
+      success: true,
+      message: `Invitation sent to ${normalizedEmail} as ${role}`,
+      data: {
+        _id: invite._id,
+        tripId: invite.tripId,
+        email: invite.email,
+        role: invite.role,
+        status: invite.status,
+        expiresAt: invite.expiresAt
+      }
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// @desc    Accept a trip invitation by token
+// @route   POST /api/invites/:token/accept
+// @access  Private (Logged-in user matching invited email)
+const acceptInvite = async (req, res, next) => {
+  try {
+    const invite = await Invite.findOne({ token: req.params.token });
+    if (!invite) {
+      return res.status(404).json({
+        success: false,
+        message: 'Invite not found or has expired'
+      });
+    }
+
+    if (invite.status !== 'pending') {
+      return res.status(400).json({
+        success: false,
+        message: 'This invite has already been accepted'
+      });
+    }
+
+    if (new Date(invite.expiresAt) <= new Date()) {
+      return res.status(410).json({
+        success: false,
+        message: 'This invite has expired'
+      });
+    }
+
+    if (req.user.email.toLowerCase() !== invite.email.toLowerCase()) {
+      return res.status(403).json({
+        success: false,
+        message: `This invite was sent to ${invite.email}. Sign in with that account to accept.`
+      });
+    }
+
+    const trip = await Trip.findById(invite.tripId);
+    if (!trip) {
+      return res.status(404).json({
+        success: false,
+        message: 'The trip for this invite no longer exists'
+      });
+    }
+
+    if (trip.ownerId.toString() !== req.user._id.toString()) {
+      const existingCollab = trip.collaborators.find(
+        (c) => c.userId.toString() === req.user._id.toString()
+      );
+      if (!existingCollab) {
+        trip.collaborators.push({
+          userId: req.user._id,
+          role: invite.role
+        });
+      } else {
+        existingCollab.role = invite.role;
+      }
+      await trip.save();
+    }
+
+    invite.status = 'accepted';
+    await invite.save();
+
+    res.json({
+      success: true,
+      message: `Joined "${trip.title}" as ${invite.role}`,
+      data: {
+        tripId: trip._id,
+        tripTitle: trip.title,
+        role: invite.role
+      }
+    });
+  } catch (error) {
+    next(error);
+  }
 };
 
 // @desc    Toggle share token
@@ -414,6 +563,7 @@ module.exports = {
   deleteActivity,
   reorderActivities,
   inviteCollaborator,
+  acceptInvite,
   toggleShare,
   getPublicTrip,
   addPackingItem,

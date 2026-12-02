@@ -26,7 +26,8 @@ const {
   updateActivity, 
   deleteActivity, 
   togglePackingItem, 
-  deletePackingItem 
+  deletePackingItem,
+  acceptInvite
 } = require('./src/controllers/tripController');
 const { protect } = require('./src/middleware/auth');
 const { checkResourceTripAccess } = require('./src/middleware/checkTripAccess');
@@ -158,6 +159,14 @@ app.delete(
   validateItemId,
   checkResourceTripAccess(PackingItem, 'Packing item', 'editor'),
   deletePackingItem
+);
+
+// Invite Acceptance Route
+app.post(
+  '/api/invites/:token/accept',
+  protect,
+  [param('token', 'Invite token is required').trim().notEmpty(), validateRequest],
+  acceptInvite
 );
 
 // 404 Handler
