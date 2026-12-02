@@ -1,5 +1,5 @@
 const express = require('express');
-const { body } = require('express-validator');
+const { body, param } = require('express-validator');
 const {
   getTrips,
   createTrip,
@@ -7,22 +7,32 @@ const {
   updateTrip,
   deleteTrip,
   toggleShare,
-  getPublicTrip,
   addActivity,
-  updateActivity,
-  deleteActivity,
   reorderActivities,
   inviteCollaborator,
-  addPackingItem,
-  togglePackingItem,
-  deletePackingItem
+  addPackingItem
 } = require('../controllers/tripController');
 const { protect } = require('../middleware/auth');
+const { checkTripAccess } = require('../middleware/checkTripAccess');
+const { validateRequest } = require('../middleware/validate');
 
 const router = express.Router();
 
-// Public trip route by token
-router.get('/public/trips/:shareToken', getPublicTrip);
+const ACTIVITY_CATEGORIES = [
+  'sightseeing',
+  'food',
+  'transport',
+  'hotel',
+  'flight',
+  'activity',
+  'shopping',
+  'other'
+];
+
+const validateTripId = [
+  param('id', 'Invalid trip ID').isMongoId(),
+  validateRequest
+];
 
 // Private trip routes
 router.use(protect);
@@ -42,20 +52,92 @@ router
 
 router
   .route('/:id')
-  .get(getTripById)
-  .put(updateTrip)
-  .delete(deleteTrip);
+  .get(validateTripId, checkTripAccess('viewer'), getTripById)
+  .put(
+    validateTripId,
+    checkTripAccess('editor'),
+    [
+      body('title').optional().trim().notEmpty().withMessage('Trip title cannot be empty').isLength({ max: 120 }).withMessage('Title cannot exceed 120 characters'),
+      body('destination').optional().trim().notEmpty().withMessage('Destination cannot be empty'),
+      body('startDate').optional().isISO8601().withMessage('Valid start date is required'),
+      body('endDate').optional().isISO8601().withMessage('Valid end date is required'),
+      body('currency').optional().trim().isLength({ min: 1, max: 5 }).withMessage('Currency must be 1 to 5 characters'),
+      body('budget').optional().isFloat({ min: 0 }).withMessage('Budget must be a non-negative number'),
+      body('coverUrl').optional().trim().isURL().withMessage('Cover URL must be a valid URL'),
+      validateRequest
+    ],
+    updateTrip
+  )
+  .delete(validateTripId, checkTripAccess('owner'), deleteTrip);
 
-router.patch('/:id/share', toggleShare);
+router.patch(
+  '/:id/share',
+  validateTripId,
+  checkTripAccess('owner'),
+  [
+    body('isPublic').optional().isBoolean().withMessage('isPublic must be a boolean'),
+    body('regenerateToken').optional().isBoolean().withMessage('regenerateToken must be a boolean'),
+    validateRequest
+  ],
+  toggleShare
+);
 
 // Activity routes
-router.post('/:id/activities', addActivity);
-router.patch('/:id/activities/reorder', reorderActivities);
+router.post(
+  '/:id/activities',
+  validateTripId,
+  checkTripAccess('editor'),
+  [
+    body('title', 'Activity title is required').trim().notEmpty(),
+    body('dayNumber').optional().isInt({ min: 1 }).withMessage('dayNumber must be a positive integer'),
+    body('category').optional().isIn(ACTIVITY_CATEGORIES).withMessage('Invalid activity category'),
+    body('time').optional().isString().trim(),
+    body('cost').optional().isFloat({ min: 0 }).withMessage('Cost must be a non-negative number'),
+    body('notes').optional().isString(),
+    body('location').optional().isObject().withMessage('Location must be an object'),
+    body('location.lat').optional({ values: 'null' }).isFloat({ min: -90, max: 90 }).withMessage('Latitude must be between -90 and 90'),
+    body('location.lng').optional({ values: 'null' }).isFloat({ min: -180, max: 180 }).withMessage('Longitude must be between -180 and 180'),
+    validateRequest
+  ],
+  addActivity
+);
+
+router.patch(
+  '/:id/activities/reorder',
+  validateTripId,
+  checkTripAccess('editor'),
+  [
+    body('activityId', 'Valid activityId is required').isMongoId(),
+    body('targetDay').optional().isInt({ min: 1 }).withMessage('targetDay must be a positive integer'),
+    body('newPosition').optional().isInt({ min: 0 }).withMessage('newPosition must be a non-negative integer'),
+    validateRequest
+  ],
+  reorderActivities
+);
 
 // Invite route
-router.post('/:id/invites', inviteCollaborator);
+router.post(
+  '/:id/invites',
+  validateTripId,
+  checkTripAccess('owner'),
+  [
+    body('email', 'Please provide a valid email').isEmail().normalizeEmail(),
+    body('role').optional().isIn(['editor', 'viewer']).withMessage('Role must be editor or viewer'),
+    validateRequest
+  ],
+  inviteCollaborator
+);
 
 // Packing routes
-router.post('/:id/packing', addPackingItem);
+router.post(
+  '/:id/packing',
+  validateTripId,
+  checkTripAccess('editor'),
+  [
+    body('label', 'Packing item label is required').trim().notEmpty(),
+    validateRequest
+  ],
+  addPackingItem
+);
 
 module.exports = router;

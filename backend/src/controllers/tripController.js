@@ -2,7 +2,7 @@ const { validationResult } = require('express-validator');
 const Trip = require('../models/Trip');
 const Activity = require('../models/Activity');
 const PackingItem = require('../models/PackingItem');
-const User = require('../models/User');
+const Invite = require('../models/Invite');
 const { nanoid } = require('nanoid');
 
 // @desc    Get all trips owned or shared with the user
@@ -80,29 +80,8 @@ const createTrip = async (req, res, next) => {
 // @access  Private (Owner, Editor, or Viewer)
 const getTripById = async (req, res, next) => {
   try {
-    const trip = await Trip.findById(req.params.id)
-      .populate('ownerId', 'name email avatarUrl')
-      .populate('collaborators.userId', 'name email avatarUrl');
-
-    if (!trip) {
-      return res.status(404).json({ success: false, message: 'Trip not found' });
-    }
-
-    // Determine current user's role
-    const userId = req.user._id.toString();
-    const isOwner = trip.ownerId._id.toString() === userId;
-    const collaborator = trip.collaborators.find(
-      (c) => c.userId && c.userId._id.toString() === userId
-    );
-
-    if (!isOwner && !collaborator) {
-      return res.status(403).json({
-        success: false,
-        message: 'Access denied: You do not have permission to view this trip'
-      });
-    }
-
-    const role = isOwner ? 'owner' : collaborator.role;
+    const trip = req.trip;
+    await trip.populate('ownerId', 'name email avatarUrl');
 
     // Fetch activities and packing items
     const activities = await Activity.find({ tripId: trip._id }).sort({ dayNumber: 1, order: 1 });
@@ -113,7 +92,7 @@ const getTripById = async (req, res, next) => {
       data: trip,
       activities,
       packingItems,
-      userRole: role
+      userRole: req.userRole
     });
   } catch (error) {
     next(error);
@@ -125,20 +104,25 @@ const getTripById = async (req, res, next) => {
 // @access  Private (Owner or Editor)
 const updateTrip = async (req, res, next) => {
   try {
-    const trip = await Trip.findById(req.params.id);
-    if (!trip) {
-      return res.status(404).json({ success: false, message: 'Trip not found' });
-    }
-
+    const trip = req.trip;
     const { title, destination, startDate, endDate, currency, budget, coverUrl } = req.body;
 
-    if (title) trip.title = title;
-    if (destination) trip.destination = destination;
-    if (startDate) trip.startDate = startDate;
-    if (endDate) trip.endDate = endDate;
-    if (currency) trip.currency = currency;
+    const effectiveStartDate = startDate !== undefined ? new Date(startDate) : trip.startDate;
+    const effectiveEndDate = endDate !== undefined ? new Date(endDate) : trip.endDate;
+    if (effectiveStartDate > effectiveEndDate) {
+      return res.status(400).json({
+        success: false,
+        message: 'End date must be on or after start date'
+      });
+    }
+
+    if (title !== undefined) trip.title = title;
+    if (destination !== undefined) trip.destination = destination;
+    if (startDate !== undefined) trip.startDate = startDate;
+    if (endDate !== undefined) trip.endDate = endDate;
+    if (currency !== undefined) trip.currency = currency;
     if (budget !== undefined) trip.budget = budget;
-    if (coverUrl) trip.coverUrl = coverUrl;
+    if (coverUrl !== undefined) trip.coverUrl = coverUrl;
 
     await trip.save();
 
@@ -160,14 +144,14 @@ const updateTrip = async (req, res, next) => {
 // @access  Private (Owner only)
 const deleteTrip = async (req, res, next) => {
   try {
-    const trip = await Trip.findById(req.params.id);
-    if (!trip) {
+    const deleted = await Trip.findByIdAndDelete(req.params.id);
+    if (!deleted) {
       return res.status(404).json({ success: false, message: 'Trip not found' });
     }
 
-    await Trip.findByIdAndDelete(req.params.id);
     await Activity.deleteMany({ tripId: req.params.id });
     await PackingItem.deleteMany({ tripId: req.params.id });
+    await Invite.deleteMany({ tripId: req.params.id });
 
     res.json({
       success: true,
@@ -180,18 +164,19 @@ const deleteTrip = async (req, res, next) => {
 
 // @desc    Add activity to trip
 // @route   POST /api/trips/:id/activities
-// @access  Private
+// @access  Private (Owner or Editor)
 const addActivity = async (req, res, next) => {
   try {
     const { dayNumber, title, category, time, location, cost, notes } = req.body;
+    const targetDay = Number(dayNumber) || 1;
 
-    const count = await Activity.countDocuments({ tripId: req.params.id, dayNumber });
+    const count = await Activity.countDocuments({ tripId: req.params.id, dayNumber: targetDay });
 
     const activity = await Activity.create({
       tripId: req.params.id,
-      dayNumber: Number(dayNumber) || 1,
+      dayNumber: targetDay,
       order: count,
-      title: title || 'New Activity',
+      title,
       category: category || 'sightseeing',
       time: time || '10:00',
       location: location || { name: '', lat: null, lng: null },
@@ -210,10 +195,31 @@ const addActivity = async (req, res, next) => {
 
 // @desc    Update activity
 // @route   PUT /api/activities/:id
-// @access  Private
+// @access  Private (Owner or Editor)
 const updateActivity = async (req, res, next) => {
   try {
-    const activity = await Activity.findByIdAndUpdate(req.params.id, req.body, { new: true });
+    const { title, category, time, location, cost, notes, dayNumber, order } = req.body;
+    const updates = {};
+
+    if (title !== undefined) updates.title = title;
+    if (category !== undefined) updates.category = category;
+    if (time !== undefined) updates.time = time;
+    if (cost !== undefined) updates.cost = cost;
+    if (notes !== undefined) updates.notes = notes;
+    if (dayNumber !== undefined) updates.dayNumber = dayNumber;
+    if (order !== undefined) updates.order = order;
+    if (location !== undefined && typeof location === 'object' && location !== null) {
+      updates.location = {
+        name: location.name !== undefined ? location.name : (req.resource.location?.name ?? ''),
+        lat: location.lat !== undefined ? location.lat : (req.resource.location?.lat ?? null),
+        lng: location.lng !== undefined ? location.lng : (req.resource.location?.lng ?? null)
+      };
+    }
+
+    const activity = await Activity.findByIdAndUpdate(req.params.id, updates, {
+      new: true,
+      runValidators: true
+    });
     if (!activity) {
       return res.status(404).json({ success: false, message: 'Activity not found' });
     }
@@ -225,10 +231,13 @@ const updateActivity = async (req, res, next) => {
 
 // @desc    Delete activity
 // @route   DELETE /api/activities/:id
-// @access  Private
+// @access  Private (Owner or Editor)
 const deleteActivity = async (req, res, next) => {
   try {
-    await Activity.findByIdAndDelete(req.params.id);
+    const deleted = await Activity.findByIdAndDelete(req.params.id);
+    if (!deleted) {
+      return res.status(404).json({ success: false, message: 'Activity not found' });
+    }
     res.json({ success: true, message: 'Activity deleted' });
   } catch (error) {
     next(error);
@@ -237,13 +246,13 @@ const deleteActivity = async (req, res, next) => {
 
 // @desc    Reorder / Move activities
 // @route   PATCH /api/trips/:id/activities/reorder
-// @access  Private
+// @access  Private (Owner or Editor)
 const reorderActivities = async (req, res, next) => {
   try {
     const { activityId, targetDay, newPosition } = req.body;
     const activity = await Activity.findById(activityId);
-    if (!activity) {
-      return res.status(404).json({ success: false, message: 'Activity not found' });
+    if (!activity || activity.tripId.toString() !== req.params.id) {
+      return res.status(404).json({ success: false, message: 'Activity not found in this trip' });
     }
 
     if (targetDay !== undefined) {
@@ -264,61 +273,20 @@ const reorderActivities = async (req, res, next) => {
 
 // @desc    Invite collaborator
 // @route   POST /api/trips/:id/invites
-// @access  Private
+// @access  Private (Owner only)
 const inviteCollaborator = async (req, res, next) => {
-  try {
-    const { email, role } = req.body;
-    const trip = await Trip.findById(req.params.id);
-    if (!trip) {
-      return res.status(404).json({ success: false, message: 'Trip not found' });
-    }
-
-    // Check if user exists
-    let invitee = await User.findOne({ email: email.toLowerCase() });
-    if (!invitee) {
-      // Create guest user profile if not exists
-      invitee = await User.create({
-        name: email.split('@')[0],
-        email: email.toLowerCase(),
-        passwordHash: await User.hashPassword('Password123!'),
-        avatarUrl: `https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=150&q=80`
-      });
-    }
-
-    // Add to collaborators if not already
-    const exists = trip.collaborators.some((c) => c.userId.toString() === invitee._id.toString());
-    if (!exists) {
-      trip.collaborators.push({
-        userId: invitee._id,
-        role: role || 'viewer'
-      });
-      await trip.save();
-    }
-
-    const updated = await Trip.findById(trip._id)
-      .populate('ownerId', 'name email avatarUrl')
-      .populate('collaborators.userId', 'name email avatarUrl');
-
-    res.json({
-      success: true,
-      message: `Invited ${email} as ${role || 'viewer'}`,
-      data: updated
-    });
-  } catch (error) {
-    next(error);
-  }
+  return res.status(501).json({
+    success: false,
+    message: 'Invite flow is not implemented yet'
+  });
 };
 
 // @desc    Toggle share token
 // @route   PATCH /api/trips/:id/share
-// @access  Private
+// @access  Private (Owner only)
 const toggleShare = async (req, res, next) => {
   try {
-    const trip = await Trip.findById(req.params.id);
-    if (!trip) {
-      return res.status(404).json({ success: false, message: 'Trip not found' });
-    }
-
+    const trip = req.trip;
     const { isPublic, regenerateToken } = req.body;
 
     if (typeof isPublic === 'boolean') {
@@ -330,12 +298,17 @@ const toggleShare = async (req, res, next) => {
 
     await trip.save();
 
+    const clientUrl =
+      process.env.CLIENT_URL ||
+      (process.env.NODE_ENV !== 'production' ? 'http://localhost:5173' : '');
+    const baseUrl = clientUrl ? clientUrl.replace(/\/$/, '') : '';
+
     res.json({
       success: true,
       data: {
         isPublic: trip.isPublic,
         shareToken: trip.shareToken,
-        shareUrl: `${process.env.CLIENT_URL || 'http://localhost:5173'}/shared/${trip.shareToken}`
+        shareUrl: `${baseUrl}/shared/${trip.shareToken}`
       }
     });
   } catch (error) {
@@ -360,15 +333,30 @@ const getPublicTrip = async (req, res, next) => {
       });
     }
 
-    const activities = await Activity.find({ tripId: trip._id }).sort({
-      dayNumber: 1,
-      order: 1
-    });
+    const activities = await Activity.find({ tripId: trip._id })
+      .select('_id tripId dayNumber order title category time location cost notes')
+      .sort({ dayNumber: 1, order: 1 });
+
+    const safeTrip = {
+      _id: trip._id,
+      title: trip.title,
+      destination: trip.destination,
+      startDate: trip.startDate,
+      endDate: trip.endDate,
+      totalDays: trip.totalDays,
+      currency: trip.currency,
+      budget: trip.budget,
+      coverUrl: trip.coverUrl,
+      isPublic: trip.isPublic,
+      ownerId: trip.ownerId
+        ? { name: trip.ownerId.name, avatarUrl: trip.ownerId.avatarUrl }
+        : null
+    };
 
     res.json({
       success: true,
       data: {
-        trip,
+        trip: safeTrip,
         activities
       }
     });
@@ -382,7 +370,7 @@ const addPackingItem = async (req, res, next) => {
   try {
     const item = await PackingItem.create({
       tripId: req.params.id,
-      label: req.body.label || 'New Item',
+      label: req.body.label,
       isPacked: false
     });
     res.status(201).json({ success: true, data: item });
@@ -393,8 +381,8 @@ const addPackingItem = async (req, res, next) => {
 
 const togglePackingItem = async (req, res, next) => {
   try {
-    const item = await PackingItem.findById(req.params.id);
-    if (!item) return res.status(404).json({ success: false, message: 'Item not found' });
+    const item = req.resource;
+    if (!item) return res.status(404).json({ success: false, message: 'Packing item not found' });
     item.isPacked = !item.isPacked;
     await item.save();
     res.json({ success: true, data: item });
@@ -405,7 +393,10 @@ const togglePackingItem = async (req, res, next) => {
 
 const deletePackingItem = async (req, res, next) => {
   try {
-    await PackingItem.findByIdAndDelete(req.params.id);
+    const deleted = await PackingItem.findByIdAndDelete(req.params.id);
+    if (!deleted) {
+      return res.status(404).json({ success: false, message: 'Packing item not found' });
+    }
     res.json({ success: true, message: 'Item deleted' });
   } catch (error) {
     next(error);
