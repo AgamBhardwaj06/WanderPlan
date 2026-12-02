@@ -258,14 +258,92 @@ const reorderActivities = async (req, res, next) => {
       return res.status(404).json({ success: false, message: 'Activity not found in this trip' });
     }
 
-    if (targetDay !== undefined) {
-      activity.dayNumber = Number(targetDay);
-    }
-    if (newPosition !== undefined) {
-      activity.order = Number(newPosition);
+    const sourceDay = activity.dayNumber;
+    const destDay = targetDay !== undefined ? Number(targetDay) : sourceDay;
+    const maxDays = req.trip.totalDays || 1;
+
+    if (destDay < 1 || destDay > maxDays) {
+      return res.status(400).json({
+        success: false,
+        message: `targetDay must be between 1 and ${maxDays}`
+      });
     }
 
-    await activity.save();
+    const affectedDays = sourceDay === destDay ? [sourceDay] : [sourceDay, destDay];
+    const affectedActivities = await Activity.find({
+      tripId: req.params.id,
+      dayNumber: { $in: affectedDays }
+    }).sort({ order: 1, createdAt: 1, _id: 1 });
+
+    const bulkOps = [];
+
+    if (sourceDay === destDay) {
+      const currentIndex = affectedActivities.findIndex((a) => a._id.toString() === activityId);
+      const withoutMoved = affectedActivities.filter((a) => a._id.toString() !== activityId);
+      const insertIndex =
+        newPosition !== undefined
+          ? Math.max(0, Math.min(Number(newPosition), withoutMoved.length))
+          : Math.max(0, currentIndex);
+
+      withoutMoved.splice(insertIndex, 0, activity);
+
+      withoutMoved.forEach((item, idx) => {
+        if (item.order !== idx) {
+          bulkOps.push({
+            updateOne: {
+              filter: { _id: item._id, tripId: req.params.id },
+              update: { $set: { order: idx } }
+            }
+          });
+        }
+      });
+    } else {
+      const sourceList = affectedActivities.filter(
+        (a) => a.dayNumber === sourceDay && a._id.toString() !== activityId
+      );
+      const destList = affectedActivities.filter(
+        (a) => a.dayNumber === destDay && a._id.toString() !== activityId
+      );
+      const insertIndex =
+        newPosition !== undefined
+          ? Math.max(0, Math.min(Number(newPosition), destList.length))
+          : destList.length;
+
+      destList.splice(insertIndex, 0, activity);
+
+      sourceList.forEach((item, idx) => {
+        if (item.order !== idx) {
+          bulkOps.push({
+            updateOne: {
+              filter: { _id: item._id, tripId: req.params.id },
+              update: { $set: { order: idx } }
+            }
+          });
+        }
+      });
+
+      destList.forEach((item, idx) => {
+        if (item._id.toString() === activityId) {
+          bulkOps.push({
+            updateOne: {
+              filter: { _id: item._id, tripId: req.params.id },
+              update: { $set: { dayNumber: destDay, order: idx } }
+            }
+          });
+        } else if (item.order !== idx) {
+          bulkOps.push({
+            updateOne: {
+              filter: { _id: item._id, tripId: req.params.id },
+              update: { $set: { order: idx } }
+            }
+          });
+        }
+      });
+    }
+
+    if (bulkOps.length > 0) {
+      await Activity.bulkWrite(bulkOps, { ordered: true });
+    }
 
     const allActivities = await Activity.find({ tripId: req.params.id }).sort({ dayNumber: 1, order: 1 });
     res.json({ success: true, data: allActivities });

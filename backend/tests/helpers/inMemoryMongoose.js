@@ -220,6 +220,26 @@ function createInMemoryStore() {
       return { deletedCount: 0 };
     };
     Model.countDocuments = async (query = {}) => col().filter((d) => matchesQuery(d, query)).length;
+    Model.bulkWrite = async (ops = []) => {
+      const target = col();
+      const snapshot = JSON.parse(JSON.stringify(target));
+      try {
+        for (const op of ops) {
+          if (op.updateOne) {
+            const { filter, update } = op.updateOne;
+            const doc = target.find((d) => matchesQuery(d, filter));
+            if (doc && update && update.$set) {
+              Object.assign(doc, JSON.parse(JSON.stringify(update.$set)));
+            }
+          }
+        }
+        return { modifiedCount: ops.length };
+      } catch (err) {
+        target.length = 0;
+        target.push(...snapshot);
+        throw err;
+      }
+    };
   }
 
   mongoose.connect = async () => ({ connection: { host: 'memory-mock', name: 'trip_planner' } });

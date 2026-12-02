@@ -9,7 +9,8 @@
     "seed": "node seed.js",
     "test:phase1": "node tests/phase1.test.js",
     "test:invites": "node tests/invites.test.js",
-    "test": "node tests/phase1.test.js && node tests/invites.test.js"
+    "test:reorder": "node tests/reorder.test.js",
+    "test": "node tests/phase1.test.js && node tests/invites.test.js && node tests/reorder.test.js"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",

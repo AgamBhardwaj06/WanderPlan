@@ -3,6 +3,7 @@ import { useParams, Link, useNavigate } from 'react-router-dom';
 import { useDispatch, useSelector } from 'react-redux';
 import { fetchTripById, deleteTrip } from '../store/slices/tripSlice';
 import api from '../api/axios';
+import ItineraryDndBoard from '../components/trips/ItineraryDndBoard';
 import { 
   ArrowLeft, 
   Calendar, 
@@ -21,8 +22,6 @@ import {
   PieChart,
   ListChecks,
   Trash2,
-  ChevronUp,
-  ChevronDown,
   Printer,
   X,
   Mail,
@@ -112,6 +111,7 @@ export default function TripDetailsPage() {
   // New packing item form
   const [newPackingLabel, setNewPackingLabel] = useState('');
   const [packingFilter, setPackingFilter] = useState('all'); // 'all' | 'packed' | 'unpacked'
+  const [reorderError, setReorderError] = useState('');
 
   // Fetch trip data
   useEffect(() => {
@@ -167,11 +167,6 @@ export default function TripDetailsPage() {
   })();
 
   const dayNumbers = Array.from({ length: totalDays }, (_, i) => i + 1);
-
-  // Activities for selected day
-  const dayActivities = activities
-    .filter((a) => a.dayNumber === selectedDay)
-    .sort((a, b) => a.order - b.order);
 
   // Share handlers
   const handleCopyShareLink = () => {
@@ -270,50 +265,80 @@ export default function TripDetailsPage() {
     }
   };
 
-  const handleMoveActivity = async (activityId, direction) => {
-    const list = [...dayActivities];
-    const index = list.findIndex((a) => a._id === activityId);
-    if (index < 0) return;
+  const applyOptimisticReorder = (allActivities, activityId, targetDay, newPosition) => {
+    const moved = allActivities.find((a) => a._id === activityId);
+    if (!moved) return { updated: allActivities, resolvedPosition: 0 };
 
-    const newIndex = direction === 'up' ? index - 1 : index + 1;
-    if (newIndex < 0 || newIndex >= list.length) return;
+    const sourceDay = moved.dayNumber;
+    const destDay = targetDay !== undefined ? Number(targetDay) : sourceDay;
+    const byOrder = (a, b) => (a.order ?? 0) - (b.order ?? 0);
 
-    // Swap in array
-    const item = list[index];
-    list[index] = list[newIndex];
-    list[newIndex] = item;
-
-    // Update order values
-    list.forEach((act, i) => { act.order = i; });
-
-    // Update state
-    setActivities((prev) => {
-      const otherDays = prev.filter((a) => a.dayNumber !== selectedDay);
-      return [...otherDays, ...list];
-    });
-
-    // Notify backend
-    try {
-      await api.patch(`/trips/${currentTrip._id}/activities/reorder`, {
-        activityId,
-        newPosition: newIndex
-      });
-    } catch (err) {
-      console.error(err);
+    if (sourceDay === destDay) {
+      const sortedDay = allActivities.filter((a) => a.dayNumber === sourceDay).sort(byOrder);
+      const currentIdx = sortedDay.findIndex((a) => a._id === activityId);
+      const withoutMoved = sortedDay.filter((a) => a._id !== activityId);
+      const insertIdx =
+        newPosition !== undefined
+          ? Math.max(0, Math.min(Number(newPosition), withoutMoved.length))
+          : Math.max(0, currentIdx);
+      withoutMoved.splice(insertIdx, 0, { ...moved });
+      const renumbered = withoutMoved.map((item, idx) => ({ ...item, order: idx }));
+      const others = allActivities.filter((a) => a.dayNumber !== sourceDay);
+      return { updated: [...others, ...renumbered], resolvedPosition: insertIdx };
     }
+
+    const sourceList = allActivities
+      .filter((a) => a.dayNumber === sourceDay && a._id !== activityId)
+      .sort(byOrder)
+      .map((item, idx) => ({ ...item, order: idx }));
+
+    const destList = allActivities
+      .filter((a) => a.dayNumber === destDay && a._id !== activityId)
+      .sort(byOrder);
+
+    const insertIdx =
+      newPosition !== undefined
+        ? Math.max(0, Math.min(Number(newPosition), destList.length))
+        : destList.length;
+
+    destList.splice(insertIdx, 0, { ...moved, dayNumber: destDay });
+    const renumberedDest = destList.map((item, idx) => ({ ...item, order: idx }));
+
+    const unaffected = allActivities.filter(
+      (a) => a.dayNumber !== sourceDay && a.dayNumber !== destDay
+    );
+    return {
+      updated: [...unaffected, ...sourceList, ...renumberedDest],
+      resolvedPosition: insertIdx
+    };
   };
 
-  const handleMoveToDay = async (activityId, targetDay) => {
+  const handlePersistReorder = async (activityId, targetDay, newPosition) => {
+    if (currentTripRole === 'viewer') return;
+    setReorderError('');
+    const previousActivities = activities;
+    const { updated, resolvedPosition } = applyOptimisticReorder(
+      previousActivities,
+      activityId,
+      targetDay,
+      newPosition
+    );
+    setActivities(updated);
+
     try {
-      await api.patch(`/trips/${currentTrip._id}/activities/reorder`, {
+      const res = await api.patch(`/trips/${currentTrip._id}/activities/reorder`, {
         activityId,
-        targetDay: Number(targetDay)
+        targetDay: Number(targetDay),
+        newPosition: resolvedPosition
       });
-      setActivities((prev) =>
-        prev.map((a) => (a._id === activityId ? { ...a, dayNumber: Number(targetDay) } : a))
-      );
+      if (res.data?.data) {
+        setActivities(res.data.data);
+      }
     } catch (err) {
-      console.error(err);
+      setActivities(previousActivities);
+      setReorderError(
+        err.response?.data?.message || 'Failed to save activity order. Reverted changes.'
+      );
     }
   };
 
@@ -599,182 +624,25 @@ export default function TripDetailsPage() {
         </button>
       </div>
 
-      {/* Tab 1: Day-by-Day Itinerary */}
+      {/* Tab 1: Day-by-Day Itinerary with Drag & Drop */}
       {activeTab === 'itinerary' && (
-        <div className="space-y-4">
-          
-          {/* Day Pills Bar */}
-          <div className="flex items-center gap-2 overflow-x-auto pb-1">
-            {dayNumbers.map((d) => {
-              const countForDay = activities.filter((a) => a.dayNumber === d).length;
-              return (
-                <button
-                  key={d}
-                  onClick={() => setSelectedDay(d)}
-                  className={`flex-shrink-0 px-3.5 py-2 rounded-xl text-xs font-bold transition-all text-left flex items-center gap-2 border ${
-                    selectedDay === d
-                      ? 'bg-indigo-600 border-indigo-600 text-white shadow-xs'
-                      : 'bg-white border-slate-200 text-slate-600 hover:border-slate-300'
-                  }`}
-                >
-                  <span>Day {d}</span>
-                  <span className={`text-[10px] px-1.5 py-0.2 rounded-full ${
-                    selectedDay === d ? 'bg-indigo-700 text-white' : 'bg-slate-100 text-slate-500'
-                  }`}>
-                    {countForDay}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-
-          {/* Schedule for Selected Day */}
-          <div className="card-natural p-5 sm:p-6 bg-white space-y-4">
-            
-            <div className="flex items-center justify-between pb-3 border-b border-stone-100">
-              <div>
-                <h3 className="font-heading text-lg font-bold text-stone-900">
-                  Day {selectedDay} Schedule
-                </h3>
-                <p className="text-xs text-stone-500">
-                  Ordered activities for Day {selectedDay}. Reorder or move activities using the quick controls.
-                </p>
-              </div>
-
-              {currentTripRole !== 'viewer' && (
-                <button
-                  onClick={() => setIsActivityModalOpen(true)}
-                  style={{ backgroundColor: '#4f46e5', color: '#ffffff' }}
-                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 shadow-xs transition-all cursor-pointer"
-                >
-                  <Plus className="w-3.5 h-3.5 text-white" />
-                  <span className="text-white">Add Activity</span>
-                </button>
-              )}
-            </div>
-
-            {/* Activities List */}
-            {dayActivities.length > 0 ? (
-              <div className="space-y-2.5">
-                {dayActivities.map((act, index) => {
-                  const Icon = CATEGORY_ICONS[act.category] || MapPin;
-                  const colorClass = CATEGORY_COLORS[act.category] || CATEGORY_COLORS.other;
-
-                  return (
-                    <div
-                      key={act._id}
-                      className="p-3.5 rounded-xl border border-stone-200 bg-stone-50/50 hover:bg-stone-50 transition-colors flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-                    >
-                      {/* Left: Time, Category Icon, Title, Location */}
-                      <div className="flex items-start gap-3">
-                        <div className="w-12 text-center flex-shrink-0 pt-0.5">
-                          <span className="text-xs font-bold text-stone-700">{act.time || '10:00'}</span>
-                        </div>
-
-                        <div className={`w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 border ${colorClass}`}>
-                          <Icon className="w-4 h-4" />
-                        </div>
-
-                        <div className="space-y-0.5">
-                          <div className="flex items-center gap-2">
-                            <h4 className="text-sm font-bold text-stone-900">{act.title}</h4>
-                            <span className={`text-[10px] font-semibold px-2 py-0.2 rounded uppercase tracking-wider border ${colorClass}`}>
-                              {act.category}
-                            </span>
-                          </div>
-
-                          {act.location?.name && (
-                            <p className="text-xs text-stone-500 flex items-center gap-1">
-                              <MapPin className="w-3 h-3 text-stone-400" />
-                              <span>{act.location.name}</span>
-                            </p>
-                          )}
-
-                          {act.notes && (
-                            <p className="text-xs text-stone-600 italic bg-white/70 p-1.5 rounded border border-stone-200/60 mt-1 max-w-lg">
-                              {act.notes}
-                            </p>
-                          )}
-                        </div>
-                      </div>
-
-                      {/* Right: Cost and Reorder actions */}
-                      <div className="flex items-center justify-between sm:justify-end gap-3 pt-2 sm:pt-0 border-t sm:border-t-0 border-stone-200">
-                        {act.cost > 0 && (
-                          <span className="text-xs font-bold text-stone-900 bg-emerald-50 text-emerald-800 border border-emerald-200 px-2.5 py-1 rounded-md">
-                            ${act.cost}
-                          </span>
-                        )}
-
-                        {/* Controls (Editor / Owner only) */}
-                        {currentTripRole !== 'viewer' && (
-                          <div className="flex items-center gap-1">
-                            {/* Move Up */}
-                            <button
-                              onClick={() => handleMoveActivity(act._id, 'up')}
-                              disabled={index === 0}
-                              title="Move up"
-                              className="p-1 text-stone-500 hover:text-stone-900 disabled:opacity-30 rounded hover:bg-stone-200"
-                            >
-                              <ChevronUp className="w-4 h-4" />
-                            </button>
-
-                            {/* Move Down */}
-                            <button
-                              onClick={() => handleMoveActivity(act._id, 'down')}
-                              disabled={index === dayActivities.length - 1}
-                              title="Move down"
-                              className="p-1 text-stone-500 hover:text-stone-900 disabled:opacity-30 rounded hover:bg-stone-200"
-                            >
-                              <ChevronDown className="w-4 h-4" />
-                            </button>
-
-                            {/* Move to another day dropdown */}
-                            <select
-                              value={act.dayNumber}
-                              onChange={(e) => handleMoveToDay(act._id, e.target.value)}
-                              title="Move to another day"
-                              className="text-[11px] py-1 px-1.5 rounded bg-white border border-stone-200 text-stone-700"
-                            >
-                              {dayNumbers.map((d) => (
-                                <option key={d} value={d}>
-                                  To Day {d}
-                                </option>
-                              ))}
-                            </select>
-
-                            {/* Delete */}
-                            <button
-                              onClick={() => handleDeleteActivity(act._id)}
-                              title="Delete activity"
-                              className="p-1 text-stone-400 hover:text-rose-600 rounded hover:bg-rose-50"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            ) : (
-              <div className="py-10 text-center border border-dashed border-stone-200 rounded-xl space-y-2">
-                <p className="text-xs text-stone-500">No activities scheduled for Day {selectedDay} yet.</p>
-                {currentTripRole !== 'viewer' && (
-                  <button
-                    onClick={() => setIsActivityModalOpen(true)}
-                    style={{ backgroundColor: '#4f46e5', color: '#ffffff' }}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 shadow-xs cursor-pointer"
-                  >
-                    <Plus className="w-3.5 h-3.5 text-white" />
-                    <span className="text-white">Add First Activity</span>
-                  </button>
-                )}
-              </div>
-            )}
-          </div>
-        </div>
+        <ItineraryDndBoard
+          dayNumbers={dayNumbers}
+          activities={activities}
+          selectedDay={selectedDay}
+          onSelectDay={setSelectedDay}
+          isViewer={currentTripRole === 'viewer'}
+          onOpenAddModal={(dayNum) => {
+            setSelectedDay(dayNum);
+            setIsActivityModalOpen(true);
+          }}
+          onReorder={handlePersistReorder}
+          onDeleteActivity={handleDeleteActivity}
+          categoryIcons={CATEGORY_ICONS}
+          categoryColors={CATEGORY_COLORS}
+          reorderError={reorderError}
+          onDismissReorderError={() => setReorderError('')}
+        />
       )}
 
       {/* Tab 2: Leaflet Interactive Map */}
