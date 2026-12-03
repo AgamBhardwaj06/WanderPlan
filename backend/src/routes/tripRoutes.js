@@ -11,7 +11,8 @@ const {
   reorderActivities,
   inviteCollaborator,
   addPackingItem,
-  getTripBudget
+  getTripBudget,
+  downloadItineraryPdf
 } = require('../controllers/tripController');
 const { protect } = require('../middleware/auth');
 const { checkTripAccess } = require('../middleware/checkTripAccess');
@@ -141,7 +142,8 @@ router.post(
   addPackingItem
 );
 
-// Budget route
+// Budget & PDF routes
 router.get('/:id/budget', validateTripId, checkTripAccess('viewer'), getTripBudget);
+router.get('/:id/itinerary.pdf', validateTripId, checkTripAccess('viewer'), downloadItineraryPdf);
 
 module.exports = router;

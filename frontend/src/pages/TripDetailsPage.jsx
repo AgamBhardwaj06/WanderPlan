@@ -24,6 +24,7 @@ import {
   ListChecks,
   Trash2,
   Printer,
+  Download,
   X,
   Mail,
   UserPlus,
@@ -118,6 +119,8 @@ export default function TripDetailsPage() {
   const [budgetData, setBudgetData] = useState(null);
   const [budgetLoading, setBudgetLoading] = useState(false);
   const [budgetError, setBudgetError] = useState('');
+  const [pdfDownloading, setPdfDownloading] = useState(false);
+  const [pdfError, setPdfError] = useState('');
 
   const fetchBudget = async (tripId) => {
     if (!tripId) return;
@@ -210,6 +213,35 @@ export default function TripDetailsPage() {
       }
     } catch (err) {
       console.error(err);
+    }
+  };
+
+  const handleDownloadPdf = async () => {
+    if (!currentTrip?._id || pdfDownloading) return;
+    setPdfDownloading(true);
+    setPdfError('');
+    try {
+      const res = await api.get(`/trips/${currentTrip._id}/itinerary.pdf`, {
+        responseType: 'blob'
+      });
+      const blob = new Blob([res.data], { type: 'application/pdf' });
+      const url = window.URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      const slug =
+        (currentTrip.title || 'trip')
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, '-')
+          .replace(/^-|-$/g, '') || 'trip';
+      link.download = `itinerary-${slug}.pdf`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.URL.revokeObjectURL(url);
+    } catch (err) {
+      setPdfError('Failed to download PDF itinerary');
+    } finally {
+      setPdfDownloading(false);
     }
   };
 
@@ -508,8 +540,25 @@ export default function TripDetailsPage() {
               <span>{copied ? 'Link Copied' : 'Copy Link'}</span>
             </button>
           )}
+
+          {/* Download PDF Itinerary (all roles including viewer) */}
+          <button
+            type="button"
+            onClick={handleDownloadPdf}
+            disabled={pdfDownloading}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-white border border-stone-200 text-stone-700 hover:bg-stone-100 transition-colors cursor-pointer disabled:opacity-60"
+          >
+            <Download className="w-3.5 h-3.5 text-indigo-600" />
+            <span>{pdfDownloading ? 'Generating PDF...' : 'Download PDF'}</span>
+          </button>
         </div>
       </div>
+
+      {pdfError && (
+        <div className="p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-xs">
+          {pdfError}
+        </div>
+      )}
 
       {/* Hero Trip Cover Banner */}
       <div className="card-natural overflow-hidden bg-white border border-stone-200">
@@ -826,13 +875,28 @@ export default function TripDetailsPage() {
               <h2 className="font-heading text-xl font-bold text-stone-900">{currentTrip.title}</h2>
               <p className="text-xs text-stone-500">{currentTrip.destination} • {totalDays} Days</p>
             </div>
-            <button
-              onClick={() => window.print()}
-              className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-stone-900 text-white shadow-xs"
-            >
-              <Printer className="w-3.5 h-3.5" />
-              <span>Print Itinerary</span>
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={handleDownloadPdf}
+                disabled={pdfDownloading}
+                style={{ backgroundColor: '#4f46e5', color: '#ffffff' }}
+                className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 shadow-sm cursor-pointer disabled:opacity-60"
+              >
+                <Download className="w-3.5 h-3.5 text-white" />
+                <span className="text-white">
+                  {pdfDownloading ? 'Generating PDF...' : 'Download PDF'}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => window.print()}
+                className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-stone-900 text-white shadow-sm"
+              >
+                <Printer className="w-3.5 h-3.5" />
+                <span>Print Itinerary</span>
+              </button>
+            </div>
           </div>
 
           <div className="space-y-6">
