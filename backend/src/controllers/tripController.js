@@ -630,6 +630,101 @@ const deletePackingItem = async (req, res, next) => {
   }
 };
 
+// @desc    Get trip budget breakdown using MongoDB aggregation
+// @route   GET /api/trips/:id/budget
+// @access  Private (Owner, Editor, or Viewer)
+const getTripBudget = async (req, res, next) => {
+  try {
+    const trip = req.trip;
+    const allCategories = Activity.schema.path('category').enumValues || [
+      'sightseeing',
+      'food',
+      'transport',
+      'hotel',
+      'flight',
+      'activity',
+      'shopping',
+      'other'
+    ];
+
+    const [aggResult] = await Activity.aggregate([
+      { $match: { tripId: trip._id } },
+      {
+        $group: {
+          _id: { $ifNull: ['$category', 'other'] },
+          total: { $sum: { $ifNull: ['$cost', 0] } },
+          count: { $sum: 1 }
+        }
+      },
+      {
+        $group: {
+          _id: null,
+          totalPlanned: { $sum: '$total' },
+          byCategory: {
+            $push: {
+              category: '$_id',
+              total: '$total',
+              count: '$count'
+            }
+          }
+        }
+      },
+      {
+        $project: {
+          _id: 0,
+          totalPlanned: 1,
+          byCategory: 1
+        }
+      }
+    ]);
+
+    const total = aggResult?.totalPlanned || 0;
+    const budget = Number(trip.budget) || 0;
+    const remaining = budget - total;
+    const overBudget = Math.max(0, total - budget);
+    const percentUsed = budget > 0 ? Math.round((total / budget) * 100) : 0;
+
+    const rawByCategory = (aggResult?.byCategory || []).map((row) => ({
+      category: row.category,
+      total: row.total,
+      count: row.count,
+      percentage: total > 0 ? Math.round((row.total / total) * 100) : 0
+    }));
+
+    const categoryMap = new Map(rawByCategory.map((r) => [r.category, r]));
+    const categories = allCategories.map(
+      (cat) =>
+        categoryMap.get(cat) || {
+          category: cat,
+          total: 0,
+          count: 0,
+          percentage: 0
+        }
+    );
+
+    const byCategory = rawByCategory
+      .filter((row) => row.total > 0)
+      .sort((a, b) => b.total - a.total || a.category.localeCompare(b.category));
+
+    res.json({
+      success: true,
+      data: {
+        tripId: trip._id,
+        currency: trip.currency || 'USD',
+        budget,
+        total,
+        remaining,
+        overBudget,
+        percentUsed,
+        byCategory,
+        categories
+      }
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
 module.exports = {
   getTrips,
   createTrip,
@@ -646,5 +741,6 @@ module.exports = {
   getPublicTrip,
   addPackingItem,
   togglePackingItem,
-  deletePackingItem
+  deletePackingItem,
+  getTripBudget
 };

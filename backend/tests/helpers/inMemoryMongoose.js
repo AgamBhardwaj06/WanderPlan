@@ -240,6 +240,68 @@ function createInMemoryStore() {
         throw err;
       }
     };
+    Model.aggregate = async (pipeline = []) => {
+      const evalExpr = (doc, expr) => {
+        if (typeof expr === 'string' && expr.startsWith('$')) {
+          return doc[expr.slice(1)];
+        }
+        if (expr && typeof expr === 'object' && '$ifNull' in expr) {
+          const [fieldExpr, fallback] = expr.$ifNull;
+          const val = evalExpr(doc, fieldExpr);
+          return val !== undefined && val !== null ? val : fallback;
+        }
+        return expr;
+      };
+
+      let docs = col().map((d) => ({ ...d }));
+      for (const stage of pipeline) {
+        if (stage.$match) {
+          docs = docs.filter((d) => matchesQuery(d, stage.$match));
+        } else if (stage.$group) {
+          const idExpr = stage.$group._id;
+          const groups = new Map();
+          for (const d of docs) {
+            const keyVal = idExpr === null ? null : evalExpr(d, idExpr);
+            const mapKey = keyVal === null ? '__NULL__' : String(keyVal);
+            if (!groups.has(mapKey)) {
+              const init = { _id: keyVal };
+              for (const [accKey, accSpec] of Object.entries(stage.$group)) {
+                if (accKey === '_id') continue;
+                if ('$sum' in accSpec) init[accKey] = 0;
+                else if ('$push' in accSpec) init[accKey] = [];
+              }
+              groups.set(mapKey, init);
+            }
+            const g = groups.get(mapKey);
+            for (const [accKey, accSpec] of Object.entries(stage.$group)) {
+              if (accKey === '_id') continue;
+              if ('$sum' in accSpec) {
+                const add = accSpec.$sum === 1 ? 1 : Number(evalExpr(d, accSpec.$sum) || 0);
+                g[accKey] += add;
+              } else if ('$push' in accSpec) {
+                const pushed = {};
+                for (const [pk, pv] of Object.entries(accSpec.$push)) {
+                  pushed[pk] = evalExpr(d, pv);
+                }
+                g[accKey].push(pushed);
+              }
+            }
+          }
+          docs = Array.from(groups.values());
+        } else if (stage.$project) {
+          docs = docs.map((d) => {
+            const out = {};
+            for (const [k, v] of Object.entries(stage.$project)) {
+              if (k === '_id' && v === 0) continue;
+              if (v === 1) out[k] = d[k];
+              else if (typeof v === 'string' && v.startsWith('$')) out[k] = d[v.slice(1)];
+            }
+            return out;
+          });
+        }
+      }
+      return docs;
+    };
   }
 
   mongoose.connect = async () => ({ connection: { host: 'memory-mock', name: 'trip_planner' } });

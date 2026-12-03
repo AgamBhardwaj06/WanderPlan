@@ -10,7 +10,8 @@
     "test:phase1": "node tests/phase1.test.js",
     "test:invites": "node tests/invites.test.js",
     "test:reorder": "node tests/reorder.test.js",
-    "test": "node tests/phase1.test.js && node tests/invites.test.js && node tests/reorder.test.js"
+    "test:budget": "node tests/budget.test.js",
+    "test": "node tests/phase1.test.js && node tests/invites.test.js && node tests/reorder.test.js && node tests/budget.test.js"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",

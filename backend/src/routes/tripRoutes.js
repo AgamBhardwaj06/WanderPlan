@@ -10,7 +10,8 @@ const {
   addActivity,
   reorderActivities,
   inviteCollaborator,
-  addPackingItem
+  addPackingItem,
+  getTripBudget
 } = require('../controllers/tripController');
 const { protect } = require('../middleware/auth');
 const { checkTripAccess } = require('../middleware/checkTripAccess');
@@ -139,5 +140,8 @@ router.post(
   ],
   addPackingItem
 );
+
+// Budget route
+router.get('/:id/budget', validateTripId, checkTripAccess('viewer'), getTripBudget);
 
 module.exports = router;

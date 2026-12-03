@@ -4,6 +4,7 @@ import { useDispatch, useSelector } from 'react-redux';
 import { fetchTripById, deleteTrip } from '../store/slices/tripSlice';
 import api from '../api/axios';
 import ItineraryDndBoard from '../components/trips/ItineraryDndBoard';
+import BudgetTracker from '../components/trips/BudgetTracker';
 import { 
   ArrowLeft, 
   Calendar, 
@@ -113,6 +114,27 @@ export default function TripDetailsPage() {
   const [packingFilter, setPackingFilter] = useState('all'); // 'all' | 'packed' | 'unpacked'
   const [reorderError, setReorderError] = useState('');
 
+  // Server-aggregated budget state
+  const [budgetData, setBudgetData] = useState(null);
+  const [budgetLoading, setBudgetLoading] = useState(false);
+  const [budgetError, setBudgetError] = useState('');
+
+  const fetchBudget = async (tripId) => {
+    if (!tripId) return;
+    setBudgetLoading(true);
+    setBudgetError('');
+    try {
+      const res = await api.get(`/trips/${tripId}/budget`);
+      if (res.data?.data) {
+        setBudgetData(res.data.data);
+      }
+    } catch (err) {
+      setBudgetError(err.response?.data?.message || 'Failed to load budget summary');
+    } finally {
+      setBudgetLoading(false);
+    }
+  };
+
   // Fetch trip data
   useEffect(() => {
     if (id) {
@@ -129,6 +151,7 @@ export default function TripDetailsPage() {
           }
         }
       }).catch((err) => console.error(err));
+      fetchBudget(id);
     }
   }, [id, dispatch]);
 
@@ -245,6 +268,7 @@ export default function TripDetailsPage() {
 
       if (res.data?.data) {
         setActivities([...activities, res.data.data]);
+        fetchBudget(currentTrip._id);
         setIsActivityModalOpen(false);
         setNewTitle('');
         setNewLocationName('');
@@ -260,6 +284,7 @@ export default function TripDetailsPage() {
     try {
       await api.delete(`/activities/${activityId}`);
       setActivities(activities.filter((a) => a._id !== activityId));
+      fetchBudget(currentTrip._id);
     } catch (err) {
       console.error(err);
     }
@@ -401,18 +426,6 @@ export default function TripDetailsPage() {
       console.error(err);
     }
   };
-
-  // Budget calculations
-  const totalPlannedSpent = activities.reduce((acc, a) => acc + (Number(a.cost) || 0), 0);
-  const targetBudget = Number(currentTrip.budget) || 0;
-  const budgetRatio = targetBudget > 0 ? (totalPlannedSpent / targetBudget) * 100 : 0;
-
-  // Category breakdown
-  const categoryTotals = activities.reduce((acc, act) => {
-    const cat = act.category || 'other';
-    acc[cat] = (acc[cat] || 0) + (Number(act.cost) || 0);
-    return acc;
-  }, {});
 
   // Coordinates for Map
   const validMapActivities = activities.filter(
@@ -588,7 +601,10 @@ export default function TripDetailsPage() {
         </button>
 
         <button
-          onClick={() => setActiveTab('budget')}
+          onClick={() => {
+            setActiveTab('budget');
+            fetchBudget(currentTrip._id);
+          }}
           className={`flex items-center gap-1.5 px-3 py-2 rounded-lg transition-colors whitespace-nowrap ${
             activeTab === 'budget'
               ? 'bg-stone-900 text-white'
@@ -596,7 +612,13 @@ export default function TripDetailsPage() {
           }`}
         >
           <PieChart className="w-4 h-4 text-amber-600" />
-          <span>Budget Tracker (${totalPlannedSpent} / ${targetBudget})</span>
+          <span>
+            Budget Tracker (
+            {budgetData
+              ? `${budgetData.currency} ${budgetData.total.toLocaleString()} / ${budgetData.budget.toLocaleString()}`
+              : `${currentTrip.currency} ${(currentTrip.budget || 0).toLocaleString()}`}
+            )
+          </span>
         </button>
 
         <button
@@ -695,66 +717,13 @@ export default function TripDetailsPage() {
 
       {/* Tab 3: Budget Tracker */}
       {activeTab === 'budget' && (
-        <div className="card-natural p-6 bg-white space-y-6">
-          <div className="pb-3 border-b border-stone-100">
-            <h3 className="font-heading text-lg font-bold text-stone-900">
-              Trip Budget & Category Breakdown
-            </h3>
-            <p className="text-xs text-stone-500">
-              Compare your target spending against planned activity expenses.
-            </p>
-          </div>
-
-          {/* Progress Overview Bar */}
-          <div className="p-4 rounded-xl bg-stone-50 border border-stone-200 space-y-2">
-            <div className="flex items-center justify-between text-xs">
-              <span className="font-semibold text-stone-700">Total Planned Spending</span>
-              <span className="font-bold text-stone-900">
-                ${totalPlannedSpent} / ${targetBudget} ({Math.round(budgetRatio)}%)
-              </span>
-            </div>
-
-            <div className="w-full h-3 rounded-full bg-stone-200 overflow-hidden">
-              <div
-                className={`h-full transition-all duration-500 ${
-                  budgetRatio > 100
-                    ? 'bg-rose-500'
-                    : budgetRatio > 80
-                    ? 'bg-amber-500'
-                    : 'bg-emerald-600'
-                }`}
-                style={{ width: `${Math.min(100, budgetRatio)}%` }}
-              />
-            </div>
-
-            <div className="flex items-center justify-between text-[11px] text-stone-500 pt-1">
-              <span>Remaining balance: ${Math.max(0, targetBudget - totalPlannedSpent)}</span>
-              {budgetRatio > 100 && (
-                <span className="text-rose-600 font-bold">Over budget by ${totalPlannedSpent - targetBudget}</span>
-              )}
-            </div>
-          </div>
-
-          {/* Category Cards Grid */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            {Object.keys(CATEGORY_ICONS).map((cat) => {
-              const spent = categoryTotals[cat] || 0;
-              const Icon = CATEGORY_ICONS[cat];
-              const pct = totalPlannedSpent > 0 ? Math.round((spent / totalPlannedSpent) * 100) : 0;
-
-              return (
-                <div key={cat} className="p-3.5 rounded-xl border border-stone-200 bg-white shadow-xs">
-                  <div className="flex items-center gap-2 mb-1">
-                    <Icon className="w-4 h-4 text-stone-600" />
-                    <span className="text-xs font-bold capitalize text-stone-800">{cat}</span>
-                  </div>
-                  <p className="text-base font-extrabold text-stone-900">${spent}</p>
-                  <p className="text-[11px] text-stone-500">{pct}% of planned total</p>
-                </div>
-              );
-            })}
-          </div>
-        </div>
+        <BudgetTracker
+          budgetData={budgetData}
+          loading={budgetLoading}
+          error={budgetError}
+          onRetry={() => fetchBudget(currentTrip._id)}
+          categoryIcons={CATEGORY_ICONS}
+        />
       )}
 
       {/* Tab 4: Packing Checklist */}
