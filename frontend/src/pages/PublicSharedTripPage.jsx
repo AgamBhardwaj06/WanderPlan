@@ -71,7 +71,7 @@ export default function PublicSharedTripPage() {
   if (error || !trip) {
     return (
       <div className="max-w-md mx-auto px-4 py-16 text-center space-y-3">
-        <div className="card-natural p-6 border-stone-200">
+        <div className="card-aesthetic p-6 border-stone-200">
           <h2 className="text-base font-bold text-stone-800">Link Not Available</h2>
           <p className="text-xs text-stone-500 mt-1">{error || 'This trip is private or the link has changed.'}</p>
           <Link
@@ -115,7 +115,7 @@ export default function PublicSharedTripPage() {
       </div>
 
       {/* Hero Cover Card */}
-      <div className="card-natural overflow-hidden bg-white border border-stone-200">
+      <div className="card-aesthetic overflow-hidden bg-white border border-stone-200">
         <div className="relative h-48 sm:h-64 w-full bg-stone-100">
           <img
             src={trip.coverUrl || 'https://images.unsplash.com/photo-1503899036084-c55cdd92da26?auto=format&fit=crop&w=1200&q=80'}
@@ -172,7 +172,7 @@ export default function PublicSharedTripPage() {
             onClick={() => setSelectedDay(d)}
             className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all border ${
               selectedDay === d
-                ? 'bg-indigo-600 border-indigo-600 text-white shadow-xs'
+                ? 'bg-indigo-600 border-indigo-600 text-white shadow-sm'
                 : 'bg-white border-stone-200 text-stone-600 hover:border-stone-300'
             }`}
           >
@@ -183,7 +183,7 @@ export default function PublicSharedTripPage() {
 
       {/* Day Schedule Content */}
       {activeTab === 'itinerary' && (
-        <div className="card-natural p-5 bg-white space-y-3">
+        <div className="card-aesthetic p-5 bg-white space-y-3">
           <h3 className="font-heading text-base font-bold text-stone-900">
             Day {selectedDay} Itinerary
           </h3>
@@ -217,7 +217,7 @@ export default function PublicSharedTripPage() {
 
                     {act.cost > 0 && (
                       <span className="text-xs font-bold text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
-                        ${act.cost}
+                        {trip.currency || 'USD'} {act.cost}
                       </span>
                     )}
                   </div>
@@ -232,7 +232,7 @@ export default function PublicSharedTripPage() {
 
       {/* Map View */}
       {activeTab === 'map' && (
-        <div className="card-natural p-5 bg-white space-y-3">
+        <div className="card-aesthetic p-5 bg-white space-y-3">
           <h3 className="font-heading text-base font-bold text-stone-900">
             Day {selectedDay} Location Map
           </h3>

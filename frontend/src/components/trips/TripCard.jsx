@@ -98,7 +98,7 @@ export default function TripCard({ trip, currentUserId }) {
             <MapPin className="w-3.5 h-3.5 text-sky-400" />
             <span className="truncate max-w-[180px]">{trip.destination}</span>
           </span>
-          <span className="text-xs font-bold bg-indigo-600/90 text-white px-2.5 py-1 rounded-lg backdrop-blur-md shadow-xs">
+          <span className="text-xs font-bold bg-indigo-600/90 text-white px-2.5 py-1 rounded-lg backdrop-blur-md shadow-sm">
             {totalDays} Days
           </span>
         </div>

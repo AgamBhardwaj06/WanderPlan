@@ -140,24 +140,27 @@ export default function TripDetailsPage() {
     }
   };
 
-  // Fetch trip data
+  // Fetch trip data (single GET /api/trips/:id via Redux thunk + server-aggregated budget)
   useEffect(() => {
-    if (id) {
-      dispatch(fetchTripById(id));
-      api.get(`/trips/${id}`).then((res) => {
-        if (res.data) {
-          setIsPublic(res.data.data?.isPublic || false);
-          setShareToken(res.data.data?.shareToken || '');
-          if (res.data.activities) {
-            setActivities(res.data.activities);
-          }
-          if (res.data.packingItems) {
-            setPackingItems(res.data.packingItems);
-          }
-        }
-      }).catch((err) => console.error(err));
-      fetchBudget(id);
-    }
+    if (!id) return;
+    let cancelled = false;
+
+    dispatch(fetchTripById(id))
+      .unwrap()
+      .then((res) => {
+        if (cancelled || !res) return;
+        setIsPublic(res.data?.isPublic || false);
+        setShareToken(res.data?.shareToken || '');
+        setActivities(res.activities || []);
+        setPackingItems(res.packingItems || []);
+      })
+      .catch((err) => console.error(err));
+
+    fetchBudget(id);
+
+    return () => {
+      cancelled = true;
+    };
   }, [id, dispatch]);
 
   if (loading && !currentTrip) {
@@ -172,7 +175,7 @@ export default function TripDetailsPage() {
   if (error || !currentTrip) {
     return (
       <div className="flex-1 max-w-lg mx-auto px-4 py-16 text-center space-y-3">
-        <div className="card-natural p-6 border-rose-200">
+        <div className="card-aesthetic p-6 border-rose-200">
           <h2 className="text-base font-bold text-stone-800">Trip Not Found</h2>
           <p className="text-xs text-stone-500 mt-1">{error || 'This trip does not exist or you do not have permission to view it.'}</p>
           <Link
@@ -723,7 +726,7 @@ export default function TripDetailsPage() {
       )}
 
       {/* Hero Trip Cover Banner */}
-      <div className="card-natural overflow-hidden bg-white border border-stone-200">
+      <div className="card-aesthetic overflow-hidden bg-white border border-stone-200">
         <div className="relative h-48 sm:h-64 w-full bg-stone-100">
           <img
             src={currentTrip.coverUrl || 'https://images.unsplash.com/photo-1503899036084-c55cdd92da26?auto=format&fit=crop&w=1400&q=80'}
@@ -865,6 +868,7 @@ export default function TripDetailsPage() {
           selectedDay={selectedDay}
           onSelectDay={setSelectedDay}
           isViewer={currentTripRole === 'viewer'}
+          currency={currentTrip.currency || 'USD'}
           onOpenAddModal={openAddActivityModal}
           onReorder={handlePersistReorder}
           onEditActivity={openEditActivityModal}
@@ -878,7 +882,7 @@ export default function TripDetailsPage() {
 
       {/* Tab 2: Leaflet Interactive Map */}
       {activeTab === 'map' && (
-        <div className="card-natural p-5 bg-white space-y-3">
+        <div className="card-aesthetic p-5 bg-white space-y-3">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-stone-100">
             <div>
               <h3 className="font-heading text-base font-bold text-stone-900">
@@ -945,7 +949,7 @@ export default function TripDetailsPage() {
 
       {/* Tab 4: Packing Checklist */}
       {activeTab === 'packing' && (
-        <div className="card-natural p-6 bg-white space-y-4">
+        <div className="card-aesthetic p-6 bg-white space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-stone-100">
             <div>
               <h3 className="font-heading text-lg font-bold text-stone-900">
@@ -993,12 +997,12 @@ export default function TripDetailsPage() {
                 value={newPackingLabel}
                 onChange={(e) => setNewPackingLabel(e.target.value)}
                 placeholder="Add packing item (e.g. Travel adapter, Passport, Rain jacket)..."
-                className="flex-1 px-3.5 py-2 input-natural text-xs sm:text-sm"
+                className="flex-1 px-3.5 py-2 input-aesthetic text-xs sm:text-sm"
               />
               <button
                 type="submit"
                 style={{ backgroundColor: '#4f46e5', color: '#ffffff' }}
-                className="px-4 py-2 rounded-xl text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 shadow-xs cursor-pointer"
+                className="px-4 py-2 rounded-xl text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 shadow-sm cursor-pointer"
               >
                 Add Item
               </button>
@@ -1025,7 +1029,7 @@ export default function TripDetailsPage() {
                         value={editingPackingLabel}
                         onChange={(e) => setEditingPackingLabel(e.target.value)}
                         aria-label="Edit packing item label"
-                        className="flex-1 px-2.5 py-1.5 input-natural text-xs sm:text-sm"
+                        className="flex-1 px-2.5 py-1.5 input-aesthetic text-xs sm:text-sm"
                       />
                       <button
                         type="submit"
@@ -1096,7 +1100,7 @@ export default function TripDetailsPage() {
 
       {/* Tab 5: Summary / Printable View */}
       {activeTab === 'summary' && (
-        <div className="card-natural p-6 bg-white space-y-6">
+        <div className="card-aesthetic p-6 bg-white space-y-6">
           <div className="flex items-center justify-between pb-3 border-b border-stone-200">
             <div>
               <h2 className="font-heading text-xl font-bold text-stone-900">{currentTrip.title}</h2>
@@ -1141,7 +1145,11 @@ export default function TripDetailsPage() {
                           <span className="font-bold text-stone-900 w-12">{a.time}</span>
                           <span className="font-semibold">{a.title}</span>
                           {a.location?.name && <span className="text-stone-500">({a.location.name})</span>}
-                          {a.cost > 0 && <span className="text-emerald-700 font-medium">${a.cost}</span>}
+                          {a.cost > 0 && (
+                            <span className="text-emerald-700 font-medium">
+                              {currentTrip.currency || 'USD'} {a.cost}
+                            </span>
+                          )}
                         </li>
                       ))}
                     </ul>
@@ -1157,8 +1165,8 @@ export default function TripDetailsPage() {
 
       {/* Modal: Add / Edit Activity */}
       {isActivityModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-stone-900/40 backdrop-blur-xs">
-          <div className="w-full max-w-lg rounded-2xl bg-white border border-stone-200 p-6 shadow-soft-lg space-y-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-stone-900/40 backdrop-blur-sm">
+          <div className="w-full max-w-lg rounded-2xl bg-white border border-stone-200 p-6 shadow-xl space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-stone-100">
               <h3 className="font-heading text-base font-bold text-stone-900">
                 {editingActivity
@@ -1185,7 +1193,7 @@ export default function TripDetailsPage() {
                   value={newTitle}
                   onChange={(e) => setNewTitle(e.target.value)}
                   placeholder="e.g. Visit Meiji Shrine & Walk Yoyogi Park"
-                  className="w-full px-3 py-2 input-natural text-xs sm:text-sm"
+                  className="w-full px-3 py-2 input-aesthetic text-xs sm:text-sm"
                 />
               </div>
 
@@ -1195,7 +1203,7 @@ export default function TripDetailsPage() {
                   <select
                     value={newCategory}
                     onChange={(e) => setNewCategory(e.target.value)}
-                    className="w-full px-2.5 py-2 input-natural text-xs sm:text-sm bg-white"
+                    className="w-full px-2.5 py-2 input-aesthetic text-xs sm:text-sm bg-white"
                   >
                     <option value="sightseeing">Sightseeing</option>
                     <option value="food">Food & Dining</option>
@@ -1214,7 +1222,7 @@ export default function TripDetailsPage() {
                     type="time"
                     value={newTime}
                     onChange={(e) => setNewTime(e.target.value)}
-                    className="w-full px-2.5 py-2 input-natural text-xs sm:text-sm"
+                    className="w-full px-2.5 py-2 input-aesthetic text-xs sm:text-sm"
                   />
                 </div>
               </div>
@@ -1229,7 +1237,7 @@ export default function TripDetailsPage() {
                     value={newLocationName}
                     onChange={(e) => setNewLocationName(e.target.value)}
                     placeholder="e.g. Yoyogi Park, Shibuya"
-                    className="flex-1 px-3 py-2 input-natural text-xs sm:text-sm"
+                    className="flex-1 px-3 py-2 input-aesthetic text-xs sm:text-sm"
                   />
                   <button
                     type="button"
@@ -1282,7 +1290,7 @@ export default function TripDetailsPage() {
                     value={newLocationLat}
                     onChange={(e) => setNewLocationLat(e.target.value)}
                     placeholder="e.g. 35.6762"
-                    className="w-full px-2.5 py-2 input-natural text-xs sm:text-sm"
+                    className="w-full px-2.5 py-2 input-aesthetic text-xs sm:text-sm"
                   />
                 </div>
 
@@ -1298,7 +1306,7 @@ export default function TripDetailsPage() {
                     value={newLocationLng}
                     onChange={(e) => setNewLocationLng(e.target.value)}
                     placeholder="e.g. 139.6503"
-                    className="w-full px-2.5 py-2 input-natural text-xs sm:text-sm"
+                    className="w-full px-2.5 py-2 input-aesthetic text-xs sm:text-sm"
                   />
                 </div>
 
@@ -1312,7 +1320,7 @@ export default function TripDetailsPage() {
                     value={newCost}
                     onChange={(e) => setNewCost(e.target.value)}
                     placeholder="0"
-                    className="w-full px-3 py-2 input-natural text-xs sm:text-sm"
+                    className="w-full px-3 py-2 input-aesthetic text-xs sm:text-sm"
                   />
                 </div>
               </div>
@@ -1324,7 +1332,7 @@ export default function TripDetailsPage() {
                   value={newNotes}
                   onChange={(e) => setNewNotes(e.target.value)}
                   placeholder="e.g. Bring cash for shrine charms and umbrellas if rainy."
-                  className="w-full px-3 py-2 input-natural text-xs sm:text-sm"
+                  className="w-full px-3 py-2 input-aesthetic text-xs sm:text-sm"
                 />
               </div>
 
@@ -1339,7 +1347,7 @@ export default function TripDetailsPage() {
                 <button
                   type="submit"
                   style={{ backgroundColor: '#4f46e5', color: '#ffffff' }}
-                  className="px-4 py-2 rounded-xl text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 shadow-xs cursor-pointer"
+                  className="px-4 py-2 rounded-xl text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 shadow-sm cursor-pointer"
                 >
                   {editingActivity ? 'Update Activity' : 'Save Activity'}
                 </button>
@@ -1351,7 +1359,7 @@ export default function TripDetailsPage() {
 
       {/* Modal: Invite Collaborator */}
       {isInviteModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-stone-900/40 backdrop-blur-xs">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-stone-900/40 backdrop-blur-sm">
           <div className="w-full max-w-md rounded-2xl bg-white border border-stone-200 p-6 shadow-xl space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-stone-100">
               <div className="flex items-center gap-2">
@@ -1419,7 +1427,7 @@ export default function TripDetailsPage() {
                   type="submit"
                   disabled={inviteLoading}
                   style={{ backgroundColor: '#4f46e5', color: '#ffffff' }}
-                  className="px-4 py-2 rounded-xl text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 shadow-xs cursor-pointer disabled:opacity-60"
+                  className="px-4 py-2 rounded-xl text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 shadow-sm cursor-pointer disabled:opacity-60"
                 >
                   {inviteLoading ? 'Sending...' : 'Send Invite'}
                 </button>

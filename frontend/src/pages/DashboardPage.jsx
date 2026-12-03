@@ -45,6 +45,11 @@ export default function DashboardPage({ isCreateModalOpen, setIsCreateModalOpen 
 
   const totalTripsCount = trips.length;
   const totalBudgetSum = trips.reduce((acc, t) => acc + (t.budget || 0), 0);
+  const currencies = [...new Set(trips.map((t) => t.currency || 'USD'))];
+  const budgetSummaryLabel =
+    currencies.length === 1
+      ? `${currencies[0]} ${totalBudgetSum.toLocaleString()}`
+      : `${totalBudgetSum.toLocaleString()} (${currencies.length} currencies)`;
   const uniqueDestinations = new Set(trips.map((t) => t.destination)).size;
 
   return (
@@ -54,7 +59,7 @@ export default function DashboardPage({ isCreateModalOpen, setIsCreateModalOpen 
       <div className="rounded-2xl p-6 sm:p-7 bg-gradient-to-r from-sky-50/90 via-indigo-50/80 to-purple-50/60 border border-indigo-100/90 shadow-card">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div className="space-y-1.5 max-w-xl">
-            <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-indigo-700 bg-white/80 px-2.5 py-0.5 rounded-full border border-indigo-200/80 shadow-xs">
+            <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-indigo-700 bg-white/80 px-2.5 py-0.5 rounded-full border border-indigo-200/80 shadow-sm">
               <Sparkles className="w-3 h-3 text-indigo-500" />
               <span>Trip Itinerary Hub</span>
             </span>
@@ -79,7 +84,7 @@ export default function DashboardPage({ isCreateModalOpen, setIsCreateModalOpen 
 
         {/* Aesthetic Cool Light Stats Row */}
         <div className="grid grid-cols-3 gap-3 sm:gap-4 mt-6 pt-5 border-t border-indigo-100/80">
-          <div className="p-3.5 rounded-xl bg-white/80 border border-sky-100 shadow-xs">
+          <div className="p-3.5 rounded-xl bg-white/80 border border-sky-100 shadow-sm">
             <p className="text-[11px] font-medium text-slate-500 flex items-center gap-1.5">
               <Calendar className="w-3.5 h-3.5 text-sky-500" />
               <span>Total Trips</span>
@@ -87,7 +92,7 @@ export default function DashboardPage({ isCreateModalOpen, setIsCreateModalOpen 
             <p className="mt-1 text-xl font-bold text-slate-900">{totalTripsCount}</p>
           </div>
 
-          <div className="p-3.5 rounded-xl bg-white/80 border border-indigo-100 shadow-xs">
+          <div className="p-3.5 rounded-xl bg-white/80 border border-indigo-100 shadow-sm">
             <p className="text-[11px] font-medium text-slate-500 flex items-center gap-1.5">
               <MapPin className="w-3.5 h-3.5 text-indigo-500" />
               <span>Destinations</span>
@@ -95,13 +100,13 @@ export default function DashboardPage({ isCreateModalOpen, setIsCreateModalOpen 
             <p className="mt-1 text-xl font-bold text-slate-900">{uniqueDestinations}</p>
           </div>
 
-          <div className="p-3.5 rounded-xl bg-white/80 border border-emerald-100 shadow-xs">
+          <div className="p-3.5 rounded-xl bg-white/80 border border-emerald-100 shadow-sm">
             <p className="text-[11px] font-medium text-slate-500 flex items-center gap-1.5">
               <DollarSign className="w-3.5 h-3.5 text-emerald-500" />
               <span>Total Budget</span>
             </p>
             <p className="mt-1 text-xl font-bold text-emerald-800">
-              ${totalBudgetSum.toLocaleString()}
+              {budgetSummaryLabel}
             </p>
           </div>
         </div>
@@ -110,12 +115,12 @@ export default function DashboardPage({ isCreateModalOpen, setIsCreateModalOpen 
       {/* Filter and Search Bar */}
       <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
         {/* Filter Pills */}
-        <div className="flex items-center gap-1 p-1 rounded-xl bg-white border border-slate-200/80 shadow-xs text-xs font-medium max-w-fit">
+        <div className="flex items-center gap-1 p-1 rounded-xl bg-white border border-slate-200/80 shadow-sm text-xs font-medium max-w-fit">
           <button
             onClick={() => setActiveTab('all')}
             className={`px-3 py-1.5 rounded-lg transition-all ${
               activeTab === 'all'
-                ? 'bg-indigo-600 text-white font-semibold shadow-xs'
+                ? 'bg-indigo-600 text-white font-semibold shadow-sm'
                 : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
             }`}
           >
@@ -125,7 +130,7 @@ export default function DashboardPage({ isCreateModalOpen, setIsCreateModalOpen 
             onClick={() => setActiveTab('owned')}
             className={`px-3 py-1.5 rounded-lg transition-all ${
               activeTab === 'owned'
-                ? 'bg-indigo-600 text-white font-semibold shadow-xs'
+                ? 'bg-indigo-600 text-white font-semibold shadow-sm'
                 : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
             }`}
           >
@@ -135,7 +140,7 @@ export default function DashboardPage({ isCreateModalOpen, setIsCreateModalOpen 
             onClick={() => setActiveTab('shared')}
             className={`px-3 py-1.5 rounded-lg transition-all ${
               activeTab === 'shared'
-                ? 'bg-indigo-600 text-white font-semibold shadow-xs'
+                ? 'bg-indigo-600 text-white font-semibold shadow-sm'
                 : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
             }`}
           >

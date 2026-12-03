@@ -73,11 +73,14 @@ router
       body('destination', 'Destination is required').trim().notEmpty(),
       body('startDate', 'Valid start date is required').isISO8601(),
       body('endDate', 'Valid end date is required').isISO8601(),
+      body('currency').optional().trim().isLength({ min: 1, max: 5 }).withMessage('Currency must be 1 to 5 characters'),
+      body('budget').optional().isFloat({ min: 0 }).withMessage('Budget must be a non-negative number'),
       body('coverUrl')
         .optional()
         .trim()
         .custom(isValidCoverUrl)
-        .withMessage('Cover URL must be a valid URL')
+        .withMessage('Cover URL must be a valid URL'),
+      validateRequest
     ],
     createTrip
   );

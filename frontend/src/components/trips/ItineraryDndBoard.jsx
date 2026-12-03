@@ -65,6 +65,7 @@ function SortableActivityCard({
   totalInDay,
   dayNumbers,
   isViewer,
+  currency,
   categoryIcons,
   categoryColors,
   onMoveStep,
@@ -157,7 +158,7 @@ function SortableActivityCard({
       >
         {activity.cost > 0 && (
           <span className="text-xs font-bold bg-emerald-50 text-emerald-800 border border-emerald-200 px-2.5 py-1 rounded-md">
-            ${activity.cost}
+            {currency} {activity.cost}
           </span>
         )}
 
@@ -228,6 +229,7 @@ function DroppableDayCard({
   dayNumbers,
   isSelected,
   isViewer,
+  currency,
   onSelectDay,
   onOpenAddModal,
   onReorder,
@@ -308,6 +310,7 @@ function DroppableDayCard({
                 totalInDay={dayActivities.length}
                 dayNumbers={dayNumbers}
                 isViewer={isViewer}
+                currency={currency}
                 categoryIcons={categoryIcons}
                 categoryColors={categoryColors}
                 onMoveStep={(activity, newPos) =>
@@ -357,6 +360,7 @@ export default function ItineraryDndBoard({
   selectedDay,
   onSelectDay,
   isViewer,
+  currency = 'USD',
   onOpenAddModal,
   onReorder,
   onEditActivity,
@@ -486,6 +490,7 @@ export default function ItineraryDndBoard({
                 dayNumbers={dayNumbers}
                 isSelected={selectedDay === d}
                 isViewer={isViewer}
+                currency={currency}
                 onSelectDay={onSelectDay}
                 onOpenAddModal={onOpenAddModal}
                 onReorder={onReorder}

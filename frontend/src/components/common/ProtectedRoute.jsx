@@ -8,9 +8,9 @@ export default function ProtectedRoute({ children }) {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-slate-950 flex flex-col items-center justify-center">
-        <div className="w-12 h-12 rounded-full border-4 border-brand-500/20 border-t-brand-500 animate-spin"></div>
-        <p className="mt-4 text-slate-400 font-medium text-sm animate-pulse">Loading GlobeTrek...</p>
+      <div className="min-h-screen bg-[#eef2f6] flex flex-col items-center justify-center">
+        <div className="w-12 h-12 rounded-full border-4 border-indigo-500/20 border-t-indigo-600 animate-spin"></div>
+        <p className="mt-4 text-slate-600 font-medium text-sm animate-pulse">Loading WanderPlan...</p>
       </div>
     );
   }
