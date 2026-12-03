@@ -594,6 +594,15 @@ const getPublicTrip = async (req, res, next) => {
 };
 
 // Packing Item Handlers
+const getPackingItems = async (req, res, next) => {
+  try {
+    const items = await PackingItem.find({ tripId: req.params.id }).sort({ createdAt: 1, _id: 1 });
+    res.json({ success: true, count: items.length, data: items });
+  } catch (error) {
+    next(error);
+  }
+};
+
 const addPackingItem = async (req, res, next) => {
   try {
     const item = await PackingItem.create({
@@ -607,9 +616,41 @@ const addPackingItem = async (req, res, next) => {
   }
 };
 
+const resolvePackingItem = async (req) => {
+  if (req.params.itemId) {
+    return PackingItem.findOne({ _id: req.params.itemId, tripId: req.params.id });
+  }
+  return req.resource;
+};
+
+const updatePackingItem = async (req, res, next) => {
+  try {
+    const item = await resolvePackingItem(req);
+    if (!item) {
+      return res.status(404).json({ success: false, message: 'Packing item not found' });
+    }
+
+    const { label, isPacked } = req.body;
+    if (label === undefined && isPacked === undefined) {
+      return res.status(400).json({
+        success: false,
+        message: 'Provide at least label or isPacked to update'
+      });
+    }
+
+    if (label !== undefined) item.label = label;
+    if (isPacked !== undefined) item.isPacked = Boolean(isPacked);
+    await item.save();
+
+    res.json({ success: true, data: item });
+  } catch (error) {
+    next(error);
+  }
+};
+
 const togglePackingItem = async (req, res, next) => {
   try {
-    const item = req.resource;
+    const item = await resolvePackingItem(req);
     if (!item) return res.status(404).json({ success: false, message: 'Packing item not found' });
     item.isPacked = !item.isPacked;
     await item.save();
@@ -621,7 +662,11 @@ const togglePackingItem = async (req, res, next) => {
 
 const deletePackingItem = async (req, res, next) => {
   try {
-    const deleted = await PackingItem.findByIdAndDelete(req.params.id);
+    const item = await resolvePackingItem(req);
+    if (!item) {
+      return res.status(404).json({ success: false, message: 'Packing item not found' });
+    }
+    const deleted = await PackingItem.findByIdAndDelete(item._id);
     if (!deleted) {
       return res.status(404).json({ success: false, message: 'Packing item not found' });
     }
@@ -765,7 +810,9 @@ module.exports = {
   acceptInvite,
   toggleShare,
   getPublicTrip,
+  getPackingItems,
   addPackingItem,
+  updatePackingItem,
   togglePackingItem,
   deletePackingItem,
   getTripBudget,

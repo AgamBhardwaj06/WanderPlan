@@ -22,6 +22,8 @@ import {
   Map as MapIcon,
   PieChart,
   ListChecks,
+  Pencil,
+  Check,
   Trash2,
   Printer,
   Download,
@@ -95,13 +97,15 @@ export default function TripDetailsPage() {
   const [isActivityModalOpen, setIsActivityModalOpen] = useState(false);
   const [isInviteModalOpen, setIsInviteModalOpen] = useState(false);
 
-  // New activity form
+  // New / Edit activity form
+  const [editingActivity, setEditingActivity] = useState(null);
   const [newTitle, setNewTitle] = useState('');
   const [newCategory, setNewCategory] = useState('sightseeing');
   const [newTime, setNewTime] = useState('10:00');
   const [newLocationName, setNewLocationName] = useState('');
   const [newCost, setNewCost] = useState('0');
   const [newNotes, setNewNotes] = useState('');
+  const [activityFormError, setActivityFormError] = useState('');
 
   // New invite form
   const [inviteEmail, setInviteEmail] = useState('');
@@ -110,8 +114,11 @@ export default function TripDetailsPage() {
   const [inviteError, setInviteError] = useState('');
   const [inviteLoading, setInviteLoading] = useState(false);
 
-  // New packing item form
+  // New / Edit packing item form
   const [newPackingLabel, setNewPackingLabel] = useState('');
+  const [editingPackingId, setEditingPackingId] = useState(null);
+  const [editingPackingLabel, setEditingPackingLabel] = useState('');
+  const [packingError, setPackingError] = useState('');
   const [packingFilter, setPackingFilter] = useState('all'); // 'all' | 'packed' | 'unpacked'
   const [reorderError, setReorderError] = useState('');
 
@@ -253,9 +260,73 @@ export default function TripDetailsPage() {
   };
 
   // Activity Handlers
-  const handleCreateActivity = async (e) => {
+  const closeActivityModal = () => {
+    setIsActivityModalOpen(false);
+    setEditingActivity(null);
+    setActivityFormError('');
+  };
+
+  const openAddActivityModal = (dayNum) => {
+    setSelectedDay(dayNum);
+    setEditingActivity(null);
+    setNewTitle('');
+    setNewCategory('sightseeing');
+    setNewTime('10:00');
+    setNewLocationName('');
+    setNewCost('0');
+    setNewNotes('');
+    setActivityFormError('');
+    setIsActivityModalOpen(true);
+  };
+
+  const openEditActivityModal = (activity) => {
+    setEditingActivity(activity);
+    setSelectedDay(activity.dayNumber);
+    setNewTitle(activity.title || '');
+    setNewCategory(activity.category || 'sightseeing');
+    setNewTime(activity.time || '10:00');
+    setNewLocationName(activity.location?.name || '');
+    setNewCost(String(activity.cost ?? 0));
+    setNewNotes(activity.notes || '');
+    setActivityFormError('');
+    setIsActivityModalOpen(true);
+  };
+
+  const handleSaveActivity = async (e) => {
     e.preventDefault();
-    if (!newTitle) return;
+    const trimmedTitle = newTitle.trim();
+    if (!trimmedTitle) {
+      setActivityFormError('Activity title is required');
+      return;
+    }
+    setActivityFormError('');
+
+    if (editingActivity) {
+      try {
+        const res = await api.put(`/activities/${editingActivity._id}`, {
+          title: trimmedTitle,
+          category: newCategory,
+          time: newTime,
+          location: {
+            name: newLocationName.trim() || currentTrip.destination
+          },
+          cost: Number(newCost) || 0,
+          notes: newNotes
+        });
+
+        if (res.data?.data) {
+          setActivities((prev) =>
+            prev.map((a) => (a._id === editingActivity._id ? res.data.data : a))
+          );
+          fetchBudget(currentTrip._id);
+          closeActivityModal();
+        }
+      } catch (err) {
+        console.error('Failed to update activity', err);
+        setActivityFormError(err.response?.data?.message || 'Failed to update activity');
+      }
+      return;
+    }
 
     // Approximate destination coordinate center for map marker fallback
     const destCoords = {
@@ -286,11 +357,11 @@ export default function TripDetailsPage() {
     try {
       const res = await api.post(`/trips/${currentTrip._id}/activities`, {
         dayNumber: selectedDay,
-        title: newTitle,
+        title: trimmedTitle,
         category: newCategory,
         time: newTime,
         location: {
-          name: newLocationName || currentTrip.destination,
+          name: newLocationName.trim() || currentTrip.destination,
           lat: markerLat,
           lng: markerLng
         },
@@ -301,14 +372,11 @@ export default function TripDetailsPage() {
       if (res.data?.data) {
         setActivities([...activities, res.data.data]);
         fetchBudget(currentTrip._id);
-        setIsActivityModalOpen(false);
-        setNewTitle('');
-        setNewLocationName('');
-        setNewCost('0');
-        setNewNotes('');
+        closeActivityModal();
       }
     } catch (err) {
       console.error('Failed to create activity', err);
+      setActivityFormError(err.response?.data?.message || 'Failed to create activity');
     }
   };
 
@@ -425,10 +493,13 @@ export default function TripDetailsPage() {
   // Packing list handlers
   const handleAddPackingItem = async (e) => {
     e.preventDefault();
-    if (!newPackingLabel) return;
+    if (currentTripRole === 'viewer') return;
+    const trimmed = newPackingLabel.trim();
+    if (!trimmed) return;
+    setPackingError('');
     try {
       const res = await api.post(`/trips/${currentTrip._id}/packing`, {
-        label: newPackingLabel
+        label: trimmed
       });
       if (res.data?.data) {
         setPackingItems([...packingItems, res.data.data]);
@@ -436,10 +507,13 @@ export default function TripDetailsPage() {
       }
     } catch (err) {
       console.error(err);
+      setPackingError(err.response?.data?.message || 'Failed to add packing item');
     }
   };
 
   const handleTogglePacking = async (itemId) => {
+    if (currentTripRole === 'viewer') return;
+    setPackingError('');
     try {
       await api.patch(`/packing/${itemId}`);
       setPackingItems((prev) =>
@@ -447,15 +521,55 @@ export default function TripDetailsPage() {
       );
     } catch (err) {
       console.error(err);
+      setPackingError(err.response?.data?.message || 'Failed to update packing item');
+    }
+  };
+
+  const startEditPacking = (item) => {
+    if (currentTripRole === 'viewer') return;
+    setPackingError('');
+    setEditingPackingId(item._id);
+    setEditingPackingLabel(item.label || '');
+  };
+
+  const cancelEditPacking = () => {
+    setEditingPackingId(null);
+    setEditingPackingLabel('');
+  };
+
+  const handleUpdatePackingLabel = async (e, itemId) => {
+    e.preventDefault();
+    if (currentTripRole === 'viewer') return;
+    const trimmed = editingPackingLabel.trim();
+    if (!trimmed) {
+      setPackingError('Packing item label cannot be empty');
+      return;
+    }
+    setPackingError('');
+    try {
+      const res = await api.put(`/packing/${itemId}`, { label: trimmed });
+      if (res.data?.data) {
+        setPackingItems((prev) =>
+          prev.map((item) => (item._id === itemId ? res.data.data : item))
+        );
+        cancelEditPacking();
+      }
+    } catch (err) {
+      console.error(err);
+      setPackingError(err.response?.data?.message || 'Failed to update packing item');
     }
   };
 
   const handleDeletePacking = async (itemId) => {
+    if (currentTripRole === 'viewer') return;
+    setPackingError('');
     try {
       await api.delete(`/packing/${itemId}`);
+      if (editingPackingId === itemId) cancelEditPacking();
       setPackingItems(packingItems.filter((i) => i._id !== itemId));
     } catch (err) {
       console.error(err);
+      setPackingError(err.response?.data?.message || 'Failed to delete packing item');
     }
   };
 
@@ -703,11 +817,9 @@ export default function TripDetailsPage() {
           selectedDay={selectedDay}
           onSelectDay={setSelectedDay}
           isViewer={currentTripRole === 'viewer'}
-          onOpenAddModal={(dayNum) => {
-            setSelectedDay(dayNum);
-            setIsActivityModalOpen(true);
-          }}
+          onOpenAddModal={openAddActivityModal}
           onReorder={handlePersistReorder}
+          onEditActivity={openEditActivityModal}
           onDeleteActivity={handleDeleteActivity}
           categoryIcons={CATEGORY_ICONS}
           categoryColors={CATEGORY_COLORS}
@@ -811,6 +923,12 @@ export default function TripDetailsPage() {
             </div>
           </div>
 
+          {packingError && (
+            <div className="p-2.5 rounded-xl border border-rose-200 bg-rose-50 text-xs text-rose-700">
+              {packingError}
+            </div>
+          )}
+
           {/* Add item input */}
           {currentTripRole !== 'viewer' && (
             <form onSubmit={handleAddPackingItem} className="flex gap-2">
@@ -841,25 +959,78 @@ export default function TripDetailsPage() {
               })
               .map((item) => (
                 <div key={item._id} className="py-2.5 flex items-center justify-between gap-3 group">
-                  <label className="flex items-center gap-3 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={item.isPacked}
-                      onChange={() => handleTogglePacking(item._id)}
-                      className="w-4 h-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
-                    />
-                    <span className={`text-xs sm:text-sm ${item.isPacked ? 'line-through text-stone-400' : 'text-stone-800'}`}>
-                      {item.label}
-                    </span>
-                  </label>
-
-                  {currentTripRole !== 'viewer' && (
-                    <button
-                      onClick={() => handleDeletePacking(item._id)}
-                      className="opacity-0 group-hover:opacity-100 p-1 text-stone-400 hover:text-rose-600 transition-opacity"
+                  {editingPackingId === item._id && currentTripRole !== 'viewer' ? (
+                    <form
+                      onSubmit={(e) => handleUpdatePackingLabel(e, item._id)}
+                      className="flex-1 flex items-center gap-2"
                     >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
+                      <input
+                        type="text"
+                        value={editingPackingLabel}
+                        onChange={(e) => setEditingPackingLabel(e.target.value)}
+                        aria-label="Edit packing item label"
+                        className="flex-1 px-2.5 py-1.5 input-natural text-xs sm:text-sm"
+                      />
+                      <button
+                        type="submit"
+                        title="Save item"
+                        aria-label="Save packing item"
+                        className="p-1.5 rounded-lg bg-indigo-600 text-white hover:bg-indigo-700"
+                      >
+                        <Check className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={cancelEditPacking}
+                        title="Cancel edit"
+                        aria-label="Cancel edit"
+                        className="p-1.5 rounded-lg text-stone-500 hover:bg-stone-100"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </form>
+                  ) : (
+                    <>
+                      <label
+                        className={`flex items-center gap-3 ${
+                          currentTripRole === 'viewer' ? 'cursor-default' : 'cursor-pointer'
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={item.isPacked}
+                          disabled={currentTripRole === 'viewer'}
+                          onChange={() => handleTogglePacking(item._id)}
+                          className="w-4 h-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 disabled:opacity-60 disabled:cursor-not-allowed"
+                        />
+                        <span className={`text-xs sm:text-sm ${item.isPacked ? 'line-through text-stone-400' : 'text-stone-800'}`}>
+                          {item.label}
+                        </span>
+                      </label>
+
+                      {currentTripRole !== 'viewer' && (
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => startEditPacking(item)}
+                            title="Edit item"
+                            aria-label={`Edit ${item.label}`}
+                            className="p-1 text-stone-400 hover:text-indigo-600 rounded hover:bg-indigo-50"
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeletePacking(item._id)}
+                            title="Delete item"
+                            aria-label={`Delete ${item.label}`}
+                            className="p-1 text-stone-400 hover:text-rose-600 rounded hover:bg-rose-50"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      )}
+                    </>
                   )}
                 </div>
               ))}
@@ -928,20 +1099,28 @@ export default function TripDetailsPage() {
         </div>
       )}
 
-      {/* Modal: Add Activity */}
+      {/* Modal: Add / Edit Activity */}
       {isActivityModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-stone-900/40 backdrop-blur-xs">
           <div className="w-full max-w-lg rounded-2xl bg-white border border-stone-200 p-6 shadow-soft-lg space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-stone-100">
               <h3 className="font-heading text-base font-bold text-stone-900">
-                Add Activity for Day {selectedDay}
+                {editingActivity
+                  ? `Edit Activity — Day ${editingActivity.dayNumber}`
+                  : `Add Activity for Day ${selectedDay}`}
               </h3>
-              <button onClick={() => setIsActivityModalOpen(false)} className="text-stone-400 hover:text-stone-700">
+              <button onClick={closeActivityModal} className="text-stone-400 hover:text-stone-700">
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <form onSubmit={handleCreateActivity} className="space-y-3">
+            {activityFormError && (
+              <div className="p-2.5 rounded-xl border border-rose-200 bg-rose-50 text-xs text-rose-700">
+                {activityFormError}
+              </div>
+            )}
+
+            <form onSubmit={handleSaveActivity} className="space-y-3">
               <div>
                 <label className="block text-xs font-semibold text-stone-700 mb-1">Title</label>
                 <input
@@ -1023,7 +1202,7 @@ export default function TripDetailsPage() {
               <div className="flex items-center justify-end gap-2 pt-2 border-t border-stone-100">
                 <button
                   type="button"
-                  onClick={() => setIsActivityModalOpen(false)}
+                  onClick={closeActivityModal}
                   className="px-3.5 py-2 rounded-lg text-xs font-medium text-stone-600 hover:bg-stone-100"
                 >
                   Cancel
@@ -1033,7 +1212,7 @@ export default function TripDetailsPage() {
                   style={{ backgroundColor: '#4f46e5', color: '#ffffff' }}
                   className="px-4 py-2 rounded-xl text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 shadow-xs cursor-pointer"
                 >
-                  Save Activity
+                  {editingActivity ? 'Update Activity' : 'Save Activity'}
                 </button>
               </div>
             </form>

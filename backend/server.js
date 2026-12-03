@@ -25,6 +25,7 @@ const {
   getPublicTrip, 
   updateActivity, 
   deleteActivity, 
+  updatePackingItem,
   togglePackingItem, 
   deletePackingItem,
   acceptInvite
@@ -145,6 +146,24 @@ app.delete(
   validateItemId,
   checkResourceTripAccess(Activity, 'Activity', 'editor'),
   deleteActivity
+);
+app.put(
+  '/api/packing/:id',
+  protect,
+  validateItemId,
+  checkResourceTripAccess(PackingItem, 'Packing item', 'editor'),
+  [
+    body('label')
+      .optional()
+      .trim()
+      .notEmpty()
+      .withMessage('Packing item label cannot be empty')
+      .isLength({ max: 120 })
+      .withMessage('Packing item label cannot exceed 120 characters'),
+    body('isPacked').optional().isBoolean().withMessage('isPacked must be a boolean'),
+    validateRequest
+  ],
+  updatePackingItem
 );
 app.patch(
   '/api/packing/:id',

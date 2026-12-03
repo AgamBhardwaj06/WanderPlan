@@ -11,6 +11,10 @@ const {
   reorderActivities,
   inviteCollaborator,
   addPackingItem,
+  getPackingItems,
+  updatePackingItem,
+  togglePackingItem,
+  deletePackingItem,
   getTripBudget,
   downloadItineraryPdf
 } = require('../controllers/tripController');
@@ -33,6 +37,11 @@ const ACTIVITY_CATEGORIES = [
 
 const validateTripId = [
   param('id', 'Invalid trip ID').isMongoId(),
+  validateRequest
+];
+
+const validatePackingItemId = [
+  param('itemId', 'Invalid packing item ID').isMongoId(),
   validateRequest
 ];
 
@@ -131,16 +140,44 @@ router.post(
 );
 
 // Packing routes
-router.post(
-  '/:id/packing',
-  validateTripId,
-  checkTripAccess('editor'),
-  [
-    body('label', 'Packing item label is required').trim().notEmpty(),
-    validateRequest
-  ],
-  addPackingItem
-);
+router
+  .route('/:id/packing')
+  .get(validateTripId, checkTripAccess('viewer'), getPackingItems)
+  .post(
+    validateTripId,
+    checkTripAccess('editor'),
+    [
+      body('label', 'Packing item label is required')
+        .trim()
+        .notEmpty()
+        .isLength({ max: 120 })
+        .withMessage('Packing item label cannot exceed 120 characters'),
+      validateRequest
+    ],
+    addPackingItem
+  );
+
+router
+  .route('/:id/packing/:itemId')
+  .put(
+    validateTripId,
+    validatePackingItemId,
+    checkTripAccess('editor'),
+    [
+      body('label')
+        .optional()
+        .trim()
+        .notEmpty()
+        .withMessage('Packing item label cannot be empty')
+        .isLength({ max: 120 })
+        .withMessage('Packing item label cannot exceed 120 characters'),
+      body('isPacked').optional().isBoolean().withMessage('isPacked must be a boolean'),
+      validateRequest
+    ],
+    updatePackingItem
+  )
+  .patch(validateTripId, validatePackingItemId, checkTripAccess('editor'), togglePackingItem)
+  .delete(validateTripId, validatePackingItemId, checkTripAccess('editor'), deletePackingItem);
 
 // Budget & PDF routes
 router.get('/:id/budget', validateTripId, checkTripAccess('viewer'), getTripBudget);

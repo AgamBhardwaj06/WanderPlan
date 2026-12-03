@@ -22,6 +22,7 @@ import {
   ChevronUp,
   GripVertical,
   MapPin,
+  Pencil,
   Plus,
   Trash2
 } from 'lucide-react';
@@ -68,6 +69,7 @@ function SortableActivityCard({
   categoryColors,
   onMoveStep,
   onMoveToDay,
+  onEdit,
   onDelete
 }) {
   const {
@@ -196,8 +198,19 @@ function SortableActivityCard({
 
             <button
               type="button"
+              onClick={() => onEdit(activity)}
+              title="Edit activity"
+              aria-label={`Edit ${activity.title}`}
+              className="p-1 text-stone-400 hover:text-indigo-600 rounded hover:bg-indigo-50"
+            >
+              <Pencil className="w-3.5 h-3.5" />
+            </button>
+
+            <button
+              type="button"
               onClick={() => onDelete(activity._id)}
               title="Delete activity"
+              aria-label={`Delete ${activity.title}`}
               className="p-1 text-stone-400 hover:text-rose-600 rounded hover:bg-rose-50"
             >
               <Trash2 className="w-3.5 h-3.5" />
@@ -218,6 +231,7 @@ function DroppableDayCard({
   onSelectDay,
   onOpenAddModal,
   onReorder,
+  onEditActivity,
   onDeleteActivity,
   categoryIcons,
   categoryColors
@@ -300,6 +314,7 @@ function DroppableDayCard({
                   onReorder(activity._id, activity.dayNumber, newPos)
                 }
                 onMoveToDay={handleMoveToDay}
+                onEdit={onEditActivity}
                 onDelete={onDeleteActivity}
               />
             ))}
@@ -344,6 +359,7 @@ export default function ItineraryDndBoard({
   isViewer,
   onOpenAddModal,
   onReorder,
+  onEditActivity,
   onDeleteActivity,
   categoryIcons,
   categoryColors,
@@ -473,6 +489,7 @@ export default function ItineraryDndBoard({
                 onSelectDay={onSelectDay}
                 onOpenAddModal={onOpenAddModal}
                 onReorder={onReorder}
+                onEditActivity={onEditActivity}
                 onDeleteActivity={onDeleteActivity}
                 categoryIcons={categoryIcons}
                 categoryColors={categoryColors}

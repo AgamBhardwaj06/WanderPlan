@@ -12,7 +12,8 @@
     "test:reorder": "node tests/reorder.test.js",
     "test:budget": "node tests/budget.test.js",
     "test:pdf": "node tests/pdf.test.js",
-    "test": "node tests/phase1.test.js && node tests/invites.test.js && node tests/reorder.test.js && node tests/budget.test.js && node tests/pdf.test.js"
+    "test:crud": "node tests/crud.test.js",
+    "test": "node tests/phase1.test.js && node tests/invites.test.js && node tests/reorder.test.js && node tests/budget.test.js && node tests/pdf.test.js && node tests/crud.test.js"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",
