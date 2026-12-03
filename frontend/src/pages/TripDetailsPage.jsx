@@ -5,6 +5,7 @@ import { fetchTripById, deleteTrip } from '../store/slices/tripSlice';
 import api from '../api/axios';
 import ItineraryDndBoard from '../components/trips/ItineraryDndBoard';
 import BudgetTracker from '../components/trips/BudgetTracker';
+import CreateTripModal from '../components/trips/CreateTripModal';
 import TripMap, { hasValidCoordinates } from '../components/trips/TripMap';
 import { searchNominatim } from '../utils/geocoding';
 import { 
@@ -84,6 +85,7 @@ export default function TripDetailsPage() {
   // Modals state
   const [isActivityModalOpen, setIsActivityModalOpen] = useState(false);
   const [isInviteModalOpen, setIsInviteModalOpen] = useState(false);
+  const [isEditTripModalOpen, setIsEditTripModalOpen] = useState(false);
 
   // New / Edit activity form
   const [editingActivity, setEditingActivity] = useState(null);
@@ -637,6 +639,18 @@ export default function TripDetailsPage() {
               {currentTripRole || 'viewer'}
             </span>
           </span>
+
+          {/* Edit Trip (Owner or Editor) */}
+          {currentTripRole !== 'viewer' && (
+            <button
+              type="button"
+              onClick={() => setIsEditTripModalOpen(true)}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-white border border-stone-200 text-stone-700 hover:bg-stone-100 transition-colors cursor-pointer"
+            >
+              <Pencil className="w-3.5 h-3.5 text-indigo-600" />
+              <span>Edit Trip</span>
+            </button>
+          )}
 
           {/* Invite friend button (Owner only) */}
           {currentTripRole === 'owner' && (
@@ -1414,6 +1428,18 @@ export default function TripDetailsPage() {
           </div>
         </div>
       )}
+
+      {/* Modal: Edit Trip */}
+      <CreateTripModal
+        isOpen={isEditTripModalOpen}
+        onClose={() => setIsEditTripModalOpen(false)}
+        tripToEdit={currentTrip}
+        onUpdated={(updated) => {
+          if (updated?._id) {
+            fetchBudget(updated._id);
+          }
+        }}
+      />
 
     </div>
   );

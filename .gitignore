@@ -35,3 +35,5 @@ Thumbs.db
 # Temporary / scratch
 scratch/
 db_data/
+uploads/
+*/uploads/

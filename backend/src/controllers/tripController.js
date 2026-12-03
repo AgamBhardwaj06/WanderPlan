@@ -8,6 +8,7 @@ const User = require('../models/User');
 const { nanoid } = require('nanoid');
 const { sendInviteEmail } = require('../utils/sendInviteEmail');
 const { streamItineraryPdf } = require('../utils/generateItineraryPdf');
+const { saveCoverImage } = require('../utils/uploadCoverImage');
 
 // @desc    Get all trips owned or shared with the user
 // @route   GET /api/trips
@@ -796,12 +797,34 @@ const downloadItineraryPdf = async (req, res, next) => {
   }
 };
 
+// @desc    Upload cover image via multer + Cloudinary (or dev local fallback)
+// @route   POST /api/trips/cover
+// @access  Private
+const uploadTripCover = async (req, res, next) => {
+  try {
+    if (!req.file) {
+      return res.status(400).json({ success: false, message: 'Cover image file is required' });
+    }
+    const result = await saveCoverImage(req.file);
+    res.status(201).json({
+      success: true,
+      data: result
+    });
+  } catch (error) {
+    if (error.statusCode) {
+      return res.status(error.statusCode).json({ success: false, message: error.message });
+    }
+    next(error);
+  }
+};
+
 module.exports = {
   getTrips,
   createTrip,
   getTripById,
   updateTrip,
   deleteTrip,
+  uploadTripCover,
   addActivity,
   updateActivity,
   deleteActivity,

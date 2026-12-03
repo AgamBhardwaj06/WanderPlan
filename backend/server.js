@@ -6,6 +6,7 @@ if (!process.env.JWT_SECRET) {
 }
 
 const express = require('express');
+const path = require('path');
 const cors = require('cors');
 const helmet = require('helmet');
 const morgan = require('morgan');
@@ -99,6 +100,14 @@ app.get('/api/health', (req, res) => {
 });
 
 // Mount Routes
+app.use(
+  '/api/uploads',
+  express.static(path.resolve(__dirname, 'uploads'), {
+    setHeaders: (res) => {
+      res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+    }
+  })
+);
 app.use('/api/auth', authRoutes);
 app.use('/api/trips', tripRoutes);
 app.get('/api/public/trips/:shareToken', getPublicTrip);

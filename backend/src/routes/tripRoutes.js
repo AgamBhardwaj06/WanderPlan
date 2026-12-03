@@ -16,8 +16,10 @@ const {
   togglePackingItem,
   deletePackingItem,
   getTripBudget,
-  downloadItineraryPdf
+  downloadItineraryPdf,
+  uploadTripCover
 } = require('../controllers/tripController');
+const { uploadCoverMiddleware } = require('../utils/uploadCoverImage');
 const { protect } = require('../middleware/auth');
 const { checkTripAccess } = require('../middleware/checkTripAccess');
 const { validateRequest } = require('../middleware/validate');
@@ -45,8 +47,22 @@ const validatePackingItemId = [
   validateRequest
 ];
 
+const isValidCoverUrl = (val) => {
+  if (/^\/api\/uploads\/covers\/[a-zA-Z0-9_-]+\.(jpg|png|webp|gif)$/.test(val)) {
+    return true;
+  }
+  try {
+    const parsed = new URL(val);
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+  } catch {
+    return false;
+  }
+};
+
 // Private trip routes
 router.use(protect);
+
+router.post('/cover', uploadCoverMiddleware, uploadTripCover);
 
 router
   .route('/')
@@ -56,7 +72,12 @@ router
       body('title', 'Trip title is required').trim().notEmpty(),
       body('destination', 'Destination is required').trim().notEmpty(),
       body('startDate', 'Valid start date is required').isISO8601(),
-      body('endDate', 'Valid end date is required').isISO8601()
+      body('endDate', 'Valid end date is required').isISO8601(),
+      body('coverUrl')
+        .optional()
+        .trim()
+        .custom(isValidCoverUrl)
+        .withMessage('Cover URL must be a valid URL')
     ],
     createTrip
   );
@@ -74,7 +95,7 @@ router
       body('endDate').optional().isISO8601().withMessage('Valid end date is required'),
       body('currency').optional().trim().isLength({ min: 1, max: 5 }).withMessage('Currency must be 1 to 5 characters'),
       body('budget').optional().isFloat({ min: 0 }).withMessage('Budget must be a non-negative number'),
-      body('coverUrl').optional().trim().isURL().withMessage('Cover URL must be a valid URL'),
+      body('coverUrl').optional().trim().custom(isValidCoverUrl).withMessage('Cover URL must be a valid URL'),
       validateRequest
     ],
     updateTrip

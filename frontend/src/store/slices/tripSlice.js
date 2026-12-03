@@ -27,6 +27,19 @@ export const createTrip = createAsyncThunk(
   }
 );
 
+// Update trip
+export const updateTrip = createAsyncThunk(
+  'trips/updateTrip',
+  async ({ tripId, tripData }, { rejectWithValue }) => {
+    try {
+      const response = await api.put(`/trips/${tripId}`, tripData);
+      return response.data.data;
+    } catch (err) {
+      return rejectWithValue(err.response?.data?.message || 'Failed to update trip');
+    }
+  }
+);
+
 // Fetch single trip by ID
 export const fetchTripById = createAsyncThunk(
   'trips/fetchTripById',
@@ -119,6 +132,22 @@ const tripSlice = createSlice({
       })
       .addCase(fetchTripById.rejected, (state, action) => {
         state.loading = false;
+        state.error = action.payload;
+      })
+
+      // updateTrip
+      .addCase(updateTrip.pending, (state) => {
+        state.error = null;
+      })
+      .addCase(updateTrip.fulfilled, (state, action) => {
+        state.trips = state.trips.map((t) =>
+          t._id === action.payload._id ? action.payload : t
+        );
+        if (state.currentTrip && state.currentTrip._id === action.payload._id) {
+          state.currentTrip = action.payload;
+        }
+      })
+      .addCase(updateTrip.rejected, (state, action) => {
         state.error = action.payload;
       })
 
