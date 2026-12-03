@@ -40,6 +40,9 @@ connectDB();
 
 const app = express();
 
+// Trust first reverse-proxy hop (Render / Railway) so rate limiting uses real client IP
+app.set('trust proxy', 1);
+
 // Security middleware
 app.use(helmet());
 
