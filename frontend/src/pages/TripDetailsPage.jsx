@@ -5,6 +5,8 @@ import { fetchTripById, deleteTrip } from '../store/slices/tripSlice';
 import api from '../api/axios';
 import ItineraryDndBoard from '../components/trips/ItineraryDndBoard';
 import BudgetTracker from '../components/trips/BudgetTracker';
+import TripMap, { hasValidCoordinates } from '../components/trips/TripMap';
+import { searchNominatim } from '../utils/geocoding';
 import { 
   ArrowLeft, 
   Calendar, 
@@ -36,23 +38,9 @@ import {
   Building,
   Plane,
   ShoppingBag,
-  Compass
+  Compass,
+  Search
 } from 'lucide-react';
-
-// Leaflet imports
-import { MapContainer, TileLayer, Marker, Popup } from 'react-leaflet';
-import L from 'leaflet';
-import markerIcon2x from 'leaflet/dist/images/marker-icon-2x.png';
-import markerIcon from 'leaflet/dist/images/marker-icon.png';
-import markerShadow from 'leaflet/dist/images/marker-shadow.png';
-
-// Fix default leaflet marker icon issue in production/bundlers
-delete L.Icon.Default.prototype._getIconUrl;
-L.Icon.Default.mergeOptions({
-  iconRetinaUrl: markerIcon2x,
-  iconUrl: markerIcon,
-  shadowUrl: markerShadow,
-});
 
 const CATEGORY_ICONS = {
   sightseeing: Camera,
@@ -103,6 +91,11 @@ export default function TripDetailsPage() {
   const [newCategory, setNewCategory] = useState('sightseeing');
   const [newTime, setNewTime] = useState('10:00');
   const [newLocationName, setNewLocationName] = useState('');
+  const [newLocationLat, setNewLocationLat] = useState('');
+  const [newLocationLng, setNewLocationLng] = useState('');
+  const [geocodeResults, setGeocodeResults] = useState([]);
+  const [geocodeLoading, setGeocodeLoading] = useState(false);
+  const [geocodeError, setGeocodeError] = useState('');
   const [newCost, setNewCost] = useState('0');
   const [newNotes, setNewNotes] = useState('');
   const [activityFormError, setActivityFormError] = useState('');
@@ -264,6 +257,8 @@ export default function TripDetailsPage() {
     setIsActivityModalOpen(false);
     setEditingActivity(null);
     setActivityFormError('');
+    setGeocodeResults([]);
+    setGeocodeError('');
   };
 
   const openAddActivityModal = (dayNum) => {
@@ -273,6 +268,10 @@ export default function TripDetailsPage() {
     setNewCategory('sightseeing');
     setNewTime('10:00');
     setNewLocationName('');
+    setNewLocationLat('');
+    setNewLocationLng('');
+    setGeocodeResults([]);
+    setGeocodeError('');
     setNewCost('0');
     setNewNotes('');
     setActivityFormError('');
@@ -286,10 +285,69 @@ export default function TripDetailsPage() {
     setNewCategory(activity.category || 'sightseeing');
     setNewTime(activity.time || '10:00');
     setNewLocationName(activity.location?.name || '');
+    setNewLocationLat(
+      activity.location?.lat !== null && activity.location?.lat !== undefined
+        ? String(activity.location.lat)
+        : ''
+    );
+    setNewLocationLng(
+      activity.location?.lng !== null && activity.location?.lng !== undefined
+        ? String(activity.location.lng)
+        : ''
+    );
+    setGeocodeResults([]);
+    setGeocodeError('');
     setNewCost(String(activity.cost ?? 0));
     setNewNotes(activity.notes || '');
     setActivityFormError('');
     setIsActivityModalOpen(true);
+  };
+
+  const handleLookupLocation = async () => {
+    const query = (newLocationName || currentTrip?.destination || '').trim();
+    if (!query) {
+      setGeocodeError('Enter a place name to look up coordinates.');
+      return;
+    }
+
+    setGeocodeLoading(true);
+    setGeocodeError('');
+    setGeocodeResults([]);
+    try {
+      const matches = await searchNominatim(query);
+      if (matches.length === 0) {
+        setGeocodeError('No matching places found. Enter latitude/longitude manually or refine the search.');
+      } else {
+        setGeocodeResults(matches);
+      }
+    } catch (err) {
+      setGeocodeError(err.message || 'Location lookup failed. You can enter coordinates manually.');
+    } finally {
+      setGeocodeLoading(false);
+    }
+  };
+
+  const parseOptionalCoordinates = (latInput, lngInput) => {
+    const latTrim = String(latInput ?? '').trim();
+    const lngTrim = String(lngInput ?? '').trim();
+    if (!latTrim && !lngTrim) {
+      return { valid: true, lat: null, lng: null };
+    }
+    if (!latTrim || !lngTrim) {
+      return {
+        valid: false,
+        error: 'Enter both latitude and longitude, or leave both blank.'
+      };
+    }
+    const lat = Number(latTrim);
+    const lng = Number(lngTrim);
+    if (!Number.isFinite(lat) || lat < -90 || lat > 90) {
+      return { valid: false, error: 'Latitude must be a number between -90 and 90.' };
+    }
+    if (!Number.isFinite(lng) || lng < -180 || lng > 180) {
+      return { valid: false, error: 'Longitude must be a number between -180 and 180.' };
+    }
+    return { valid: true, lat, lng };
   };
 
   const handleSaveActivity = async (e) => {
@@ -299,7 +357,19 @@ export default function TripDetailsPage() {
       setActivityFormError('Activity title is required');
       return;
     }
+
+    const coords = parseOptionalCoordinates(newLocationLat, newLocationLng);
+    if (!coords.valid) {
+      setActivityFormError(coords.error);
+      return;
+    }
+
     setActivityFormError('');
+    const locationPayload = {
+      name: newLocationName.trim() || currentTrip.destination,
+      lat: coords.lat,
+      lng: coords.lng
+    };
 
     if (editingActivity) {
       try {
@@ -307,9 +377,7 @@ export default function TripDetailsPage() {
           title: trimmedTitle,
           category: newCategory,
           time: newTime,
-          location: {
-            name: newLocationName.trim() || currentTrip.destination
-          },
+          location: locationPayload,
           cost: Number(newCost) || 0,
           notes: newNotes
         });
@@ -328,43 +396,13 @@ export default function TripDetailsPage() {
       return;
     }
 
-    // Approximate destination coordinate center for map marker fallback
-    const destCoords = {
-      tokyo: { lat: 35.6762, lng: 139.6503 },
-      japan: { lat: 35.6762, lng: 139.6503 },
-      amalfi: { lat: 40.6340, lng: 14.6027 },
-      italy: { lat: 41.8719, lng: 12.5674 },
-      paris: { lat: 48.8566, lng: 2.3522 },
-      swiss: { lat: 45.9763, lng: 7.7491 },
-      alps: { lat: 45.9763, lng: 7.7491 },
-      bali: { lat: -8.4095, lng: 115.1889 }
-    };
-
-    let baseCoord = { lat: 35.6762, lng: 139.6503 };
-    const destLower = (currentTrip.destination || '').toLowerCase();
-    for (const key in destCoords) {
-      if (destLower.includes(key)) {
-        baseCoord = destCoords[key];
-        break;
-      }
-    }
-
-    // Add slight offset for marker separation
-    const randomOffset = (Math.random() - 0.5) * 0.04;
-    const markerLat = baseCoord.lat + randomOffset;
-    const markerLng = baseCoord.lng + randomOffset;
-
     try {
       const res = await api.post(`/trips/${currentTrip._id}/activities`, {
         dayNumber: selectedDay,
         title: trimmedTitle,
         category: newCategory,
         time: newTime,
-        location: {
-          name: newLocationName.trim() || currentTrip.destination,
-          lat: markerLat,
-          lng: markerLng
-        },
+        location: locationPayload,
         cost: Number(newCost) || 0,
         notes: newNotes
       });
@@ -573,14 +611,10 @@ export default function TripDetailsPage() {
     }
   };
 
-  // Coordinates for Map
-  const validMapActivities = activities.filter(
-    (a) => a.location?.lat && a.location?.lng && a.dayNumber === selectedDay
-  );
-
-  const defaultCenter = validMapActivities.length > 0
-    ? [validMapActivities[0].location.lat, validMapActivities[0].location.lng]
-    : [35.6762, 139.6503];
+  // Coordinates for selected day on Map tab
+  const selectedDayMarkerCount = activities.filter(
+    (a) => a.dayNumber === selectedDay && hasValidCoordinates(a)
+  ).length;
 
   return (
     <div className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
@@ -831,48 +865,56 @@ export default function TripDetailsPage() {
       {/* Tab 2: Leaflet Interactive Map */}
       {activeTab === 'map' && (
         <div className="card-natural p-5 bg-white space-y-3">
-          <div className="flex items-center justify-between pb-2 border-b border-stone-100">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-stone-100">
             <div>
               <h3 className="font-heading text-base font-bold text-stone-900">
                 Interactive Map — Day {selectedDay} Stops
               </h3>
               <p className="text-xs text-stone-500">
-                Numbered markers for scheduled activities using OpenStreetMap tiles.
+                Numbered markers in itinerary order using OpenStreetMap tiles.
               </p>
             </div>
-            <span className="text-xs font-semibold text-stone-700 bg-stone-100 px-2.5 py-1 rounded-md">
-              {validMapActivities.length} Location Markers
+            <span className="text-xs font-semibold text-stone-700 bg-stone-100 px-2.5 py-1 rounded-md self-start sm:self-auto">
+              {selectedDayMarkerCount} Location Markers
             </span>
           </div>
 
-          <div className="h-[460px] w-full rounded-xl overflow-hidden border border-stone-200 relative">
-            <MapContainer
-              center={defaultCenter}
-              zoom={13}
-              scrollWheelZoom={false}
-              className="w-full h-full"
-            >
-              <TileLayer
-                attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
-                url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-              />
-              {validMapActivities.map((act, idx) => (
-                <Marker
-                  key={act._id}
-                  position={[act.location.lat, act.location.lng]}
+          {/* Day switcher inside Map tab */}
+          <div className="flex items-center gap-2 overflow-x-auto pb-1">
+            {dayNumbers.map((d) => {
+              const pinnedCount = activities.filter(
+                (a) => a.dayNumber === d && hasValidCoordinates(a)
+              ).length;
+              return (
+                <button
+                  key={d}
+                  type="button"
+                  onClick={() => setSelectedDay(d)}
+                  className={`flex-shrink-0 px-3 py-1.5 rounded-xl text-xs font-bold border transition-colors flex items-center gap-1.5 ${
+                    selectedDay === d
+                      ? 'bg-indigo-600 border-indigo-600 text-white'
+                      : 'bg-white border-slate-200 text-slate-600 hover:border-slate-300'
+                  }`}
                 >
-                  <Popup>
-                    <div className="text-stone-900 font-sans p-1 text-xs space-y-1">
-                      <p className="font-bold text-sm">{idx + 1}. {act.title}</p>
-                      <p className="text-stone-600">{act.time} • {act.category}</p>
-                      {act.location?.name && <p className="text-stone-500">📍 {act.location.name}</p>}
-                      {act.cost > 0 && <p className="font-semibold text-emerald-700">${act.cost}</p>}
-                    </div>
-                  </Popup>
-                </Marker>
-              ))}
-            </MapContainer>
+                  <span>Day {d}</span>
+                  <span
+                    className={`text-[10px] px-1.5 py-0.5 rounded-full ${
+                      selectedDay === d ? 'bg-indigo-700 text-white' : 'bg-slate-100 text-slate-600'
+                    }`}
+                  >
+                    {pinnedCount}
+                  </span>
+                </button>
+              );
+            })}
           </div>
+
+          <TripMap
+            activities={activities}
+            selectedDay={selectedDay}
+            currency={currentTrip.currency || 'USD'}
+            heightClass="h-[460px]"
+          />
         </div>
       )}
 
@@ -1163,20 +1205,93 @@ export default function TripDetailsPage() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-stone-700 mb-1">Location Name</label>
+              <div className="space-y-2">
+                <label className="block text-xs font-semibold text-stone-700">
+                  Location Name
+                </label>
+                <div className="flex gap-2">
                   <input
                     type="text"
                     value={newLocationName}
                     onChange={(e) => setNewLocationName(e.target.value)}
                     placeholder="e.g. Yoyogi Park, Shibuya"
-                    className="w-full px-3 py-2 input-natural text-xs sm:text-sm"
+                    className="flex-1 px-3 py-2 input-natural text-xs sm:text-sm"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleLookupLocation}
+                    disabled={geocodeLoading}
+                    title="Search coordinates via OpenStreetMap Nominatim"
+                    className="inline-flex items-center gap-1 px-3 py-2 rounded-lg text-xs font-semibold bg-stone-100 hover:bg-stone-200 text-stone-700 disabled:opacity-50"
+                  >
+                    <Search className="w-3.5 h-3.5" />
+                    <span>{geocodeLoading ? 'Searching...' : 'Lookup'}</span>
+                  </button>
+                </div>
+
+                {geocodeError && (
+                  <p className="text-[11px] text-amber-700">{geocodeError}</p>
+                )}
+
+                {geocodeResults.length > 0 && (
+                  <div className="max-h-32 overflow-y-auto rounded-lg border border-stone-200 bg-stone-50 divide-y divide-stone-200">
+                    {geocodeResults.map((place, idx) => (
+                      <button
+                        key={`${place.lat}-${place.lng}-${idx}`}
+                        type="button"
+                        onClick={() => {
+                          setNewLocationName(place.shortName || place.displayName);
+                          setNewLocationLat(place.lat.toFixed(6));
+                          setNewLocationLng(place.lng.toFixed(6));
+                          setGeocodeResults([]);
+                        }}
+                        className="w-full text-left px-2.5 py-1.5 text-[11px] hover:bg-indigo-50 transition-colors"
+                      >
+                        <p className="font-semibold text-stone-800 truncate">{place.shortName}</p>
+                        <p className="text-stone-500 truncate">{place.displayName}</p>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div className="grid grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-stone-700 mb-1">
+                    Latitude
+                  </label>
+                  <input
+                    type="number"
+                    step="any"
+                    min="-90"
+                    max="90"
+                    value={newLocationLat}
+                    onChange={(e) => setNewLocationLat(e.target.value)}
+                    placeholder="e.g. 35.6762"
+                    className="w-full px-2.5 py-2 input-natural text-xs sm:text-sm"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-stone-700 mb-1">Estimated Cost ($)</label>
+                  <label className="block text-xs font-semibold text-stone-700 mb-1">
+                    Longitude
+                  </label>
+                  <input
+                    type="number"
+                    step="any"
+                    min="-180"
+                    max="180"
+                    value={newLocationLng}
+                    onChange={(e) => setNewLocationLng(e.target.value)}
+                    placeholder="e.g. 139.6503"
+                    className="w-full px-2.5 py-2 input-natural text-xs sm:text-sm"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-stone-700 mb-1">
+                    Estimated Cost ({currentTrip.currency || '$'})
+                  </label>
                   <input
                     type="number"
                     min="0"

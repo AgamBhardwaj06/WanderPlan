@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import api from '../api/axios';
+import TripMap from '../components/trips/TripMap';
 import { 
   MapPin, 
   Calendar, 
@@ -19,19 +20,6 @@ import {
   Lock,
   Globe
 } from 'lucide-react';
-
-import { MapContainer, TileLayer, Marker, Popup } from 'react-leaflet';
-import L from 'leaflet';
-import markerIcon2x from 'leaflet/dist/images/marker-icon-2x.png';
-import markerIcon from 'leaflet/dist/images/marker-icon.png';
-import markerShadow from 'leaflet/dist/images/marker-shadow.png';
-
-delete L.Icon.Default.prototype._getIconUrl;
-L.Icon.Default.mergeOptions({
-  iconRetinaUrl: markerIcon2x,
-  iconUrl: markerIcon,
-  shadowUrl: markerShadow,
-});
 
 const CATEGORY_ICONS = {
   sightseeing: Camera,
@@ -108,14 +96,6 @@ export default function PublicSharedTripPage() {
   const dayActivities = activities
     .filter((a) => a.dayNumber === selectedDay)
     .sort((a, b) => a.order - b.order);
-
-  const validMapActivities = activities.filter(
-    (a) => a.location?.lat && a.location?.lng && a.dayNumber === selectedDay
-  );
-
-  const defaultCenter = validMapActivities.length > 0
-    ? [validMapActivities[0].location.lat, validMapActivities[0].location.lng]
-    : [35.6762, 139.6503];
 
   return (
     <div className="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 py-6 space-y-5">
@@ -256,24 +236,12 @@ export default function PublicSharedTripPage() {
           <h3 className="font-heading text-base font-bold text-stone-900">
             Day {selectedDay} Location Map
           </h3>
-          <div className="h-[420px] w-full rounded-xl overflow-hidden border border-stone-200">
-            <MapContainer center={defaultCenter} zoom={13} scrollWheelZoom={false} className="w-full h-full">
-              <TileLayer
-                attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
-                url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-              />
-              {validMapActivities.map((act, idx) => (
-                <Marker key={act._id} position={[act.location.lat, act.location.lng]}>
-                  <Popup>
-                    <div className="text-xs text-stone-900 space-y-1">
-                      <p className="font-bold">{idx + 1}. {act.title}</p>
-                      <p className="text-stone-600">{act.time} • {act.location?.name}</p>
-                    </div>
-                  </Popup>
-                </Marker>
-              ))}
-            </MapContainer>
-          </div>
+          <TripMap
+            activities={activities}
+            selectedDay={selectedDay}
+            currency={trip.currency || 'USD'}
+            heightClass="h-[420px]"
+          />
         </div>
       )}
 
